@@ -623,6 +623,18 @@ export function buildCourse(
       const empty = !used.has(layer.id);
       const seat = empty ? fadedPlate : plateMat;
       const rim = empty ? fadedPlate : rimMat;
+      if (layer.kind === 'BaseLayerPiece' && crowd?.has('BasePlate')) {
+        // The whole plate in one piece, with the halved places along its edges.
+        // Its model is centred: two and a half columns and two rows from the first place.
+        const [x0, z0] = pos([0, 0]);
+        const x = x0 + 3.75 * CELL_RADIUS, z = z0 - 2 * Math.sqrt(3) * CELL_RADIUS;
+        partOf([x, z, layer.upper]);
+        crowd.add('BasePlate', at(x, y, z), (role) => (role === 'blue' && !empty ? greenRim : rim), {
+          shadow: false,
+          outline: false
+        });
+        continue;
+      }
       for (const c of cells) {
         const [x, z] = pos(c);
         partOf([x, z, layer.upper]);

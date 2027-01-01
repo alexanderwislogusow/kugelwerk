@@ -33,6 +33,7 @@ function encode(role, geometries) {
   const g = mergeVertices(mergeGeometries(plain), 1e-3);
   const p = g.getAttribute('position'), n = g.getAttribute('normal'), count = p.count;
   if (count > 65535 || g.index.count > 65535) throw new Error(`${role}: zu viele Punkte (${count}, ${g.index.count})`);
+  if (p.array.some((v) => Math.abs(v) >= 16)) throw new Error(`${role}: zu groß für das Dateiformat`);
   const b = Buffer.alloc(5 + count * 9 + g.index.count * 2);
   b[0] = ROLES.indexOf(role);
   b.writeUInt16LE(count, 1);

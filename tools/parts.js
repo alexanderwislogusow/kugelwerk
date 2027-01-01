@@ -2,7 +2,7 @@
 // Maße wie in den übrigen Modellen: y nach oben, Steine 0,72 hoch, Ecken bei x = ±2,46.
 import * as THREE from 'three';
 
-const { PI, sin, cos, hypot, min, max, abs, sqrt, atan2 } = Math;
+const { PI, round, sin, cos, hypot, min, max, abs, sqrt, atan2 } = Math;
 const RAD = PI / 180;
 const clamp = (v, a = 0, b = 1) => min(b, max(a, v));
 const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -146,8 +146,115 @@ const archFill = () => {
 };
 /** Ein Feld einer Platte mit Loch in der Mitte. */
 const plateCell = ([q, r], R = 2.5) => hexRing(R * 0.985, R * 0.5, 0.36).translate(1.5 * R * q, 0, R * sqrt(3) * (r + q / 2));
-const plate = (cells, green) => whole(...cells.map((c, i) => [green(c, i) ? 'blue' : 'body', plateCell(c)]));
-const SLOTS = [[0, 0], [0, -1], [0, -2], [0, -3], [0, -4], [1, -1], [1, -2], [1, -3], [1, -4], [2, -1], [2, -2], [2, -3], [2, -4], [2, -5], [3, -2], [3, -3], [3, -4], [3, -5], [4, -2], [4, -3], [4, -4], [4, -5], [4, -6], [5, -3], [5, -4], [5, -5], [5, -6]];
+
+/* Platten: Kästchen mit Loch, an den Rändern abgeschnitten wie beim Original. */
+const ROW = 2.5 * sqrt(3);
+/** Schneidet ein Vieleck an der Geraden nx·x + nz·z = d ab, übrig bleibt die kleinere Seite. */
+function clip(poly, [nx, nz, d]) {
+  const out = [], f = (p) => nx * p[0] + nz * p[2] - d;
+  poly.forEach((a, i) => {
+    const b = poly[(i + 1) % poly.length], fa = f(a), fb = f(b);
+    if (fa <= 1e-9) out.push(a);
+    if ((fa < -1e-9 && fb > 1e-9) || (fa > 1e-9 && fb < -1e-9)) { const t = fa / (fa - fb); out.push(a.map((v, k) => v + (b[k] - v) * t)); }
+  });
+  return out.length > 2 ? out : [];
+}
+/**
+ * cells: { q, v, green, cuts } mit v = Zeile (halbe Zeilen in ungeraden Spalten),
+ * cuts = Schnittgeraden, notches = ausgesparte Rechtecke [x0, x1, z0, z1], tabs = Laschen.
+ */
+function plateShape(cells, { notches = [], tabs = [] } = {}) {
+  const tris = { body: [], blue: [] };
+  const facing = (list, poly, [x, y, z]) => {
+    for (let i = 1; i + 1 < poly.length; i++) {
+      const [a, b, c] = [poly[0], poly[i], poly[i + 1]], u = b.map((v, k) => v - a[k]), w = c.map((v, k) => v - a[k]);
+      const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+      list.push(...(n[0] * x + n[1] * y + n[2] * z >= 0 ? [a, b, c] : [a, c, b]));
+    }
+  };
+  for (const { q, v, green, cuts = [] } of cells) {
+    const list = tris[green ? 'blue' : 'body'], X = 3.75 * q, Z = ROW * v;
+    // Rille am Rand, schmaler Steg, Schräge nach innen, Loch.
+    const ring = [[2.5, 0.29], [2.43, 0.36], [2.3, 0.36], [1.3, 0.24], [1.3, 0]];
+    const at = ([r, y], k) => [X + r * cos(k * 60 * RAD), y, Z + r * sin(k * 60 * RAD)];
+    for (let k = 0; k < 6; k++) for (let i = 0; i + 1 < ring.length; i++) {
+      let parts = [[at(ring[i], k), at(ring[i], k + 1), at(ring[i + 1], k + 1), at(ring[i + 1], k)]];
+      for (const c of cuts) parts = parts.map((x) => clip(x, c)).filter((x) => x.length);
+      for (const [x0, x1, z0, z1] of notches) {
+        const sides = [[-1, 0, -x0], [1, 0, x1], [0, -1, -z0], [0, 1, z1]];
+        parts = parts.flatMap((x) => {
+          const rest = [];
+          for (const [a, b, d] of sides) { const o = clip(x, [-a, -b, -d]); if (o.length) rest.push(o); x = clip(x, [a, b, d]); if (!x.length) break; }
+          return rest;
+        });
+      }
+      const inward = i === 3 ? [-cos((k + 0.5) * 60 * RAD), 0, -sin((k + 0.5) * 60 * RAD)] : [0, 1, 0];
+      for (const part of parts) {
+        facing(list, part, inward);
+        if (i === 3) continue;
+        // Wo geschnitten wurde, kommt eine Wand hin.
+        part.forEach((a, n) => {
+          const b = part[(n + 1) % part.length], m = [(a[0] + b[0]) / 2, (a[2] + b[2]) / 2];
+          const wall = (nx, nz) => facing(list, [a, b, [b[0], 0, b[2]], [a[0], 0, a[2]]], [nx, 0, nz]);
+          const on = ([x, z, d]) => abs(x * a[0] + z * a[2] - d) < 1e-6 && abs(x * b[0] + z * b[2] - d) < 1e-6;
+          for (const c of cuts) if (on(c)) wall(c[0], c[1]);
+          for (const [x0, x1, z0, z1] of notches) if (m[0] > x0 - 1e-4 && m[0] < x1 + 1e-4 && m[1] > z0 - 1e-4 && m[1] < z1 + 1e-4)
+            for (const c of [[1, 0, x0], [-1, 0, -x1], [0, 1, z0], [0, -1, -z1]]) if (on(c)) wall(c[0], c[1]);
+          if (!i && !n) {
+            // Außenkante des Kästchens, im Inneren der Platte unsichtbar.
+            const e = [cos((k + 0.5) * 60 * RAD), sin((k + 0.5) * 60 * RAD)];
+            if (on([e[0], e[1], e[0] * X + e[1] * Z + 2.5 * cos(30 * RAD)])) wall(...e);
+          }
+        });
+      }
+    }
+  }
+  const made = Object.entries(tris).filter(([, l]) => l.length).map(([role, l]) => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(l.flat(), 3));
+    return [role, crease(g, 20)];
+  });
+  return whole(...made, ...tabs.map(([x, z, turn]) => ['body', new THREE.BoxGeometry(1.5, 0.12, 0.84).rotateY(turn * RAD).translate(x, 0.06, z)]));
+}
+/** Große Grundplatte: Rechteck aus 27 ganzen Kästchen, oben und unten je drei halbe. */
+function basePlate() {
+  const gap = 0.02, x0 = -1.875 + gap, x1 = 5 * 3.75 + 1.875 - gap, z0 = -4.5 * ROW + gap, z1 = 0.5 * ROW - gap;
+  const cuts = [[-1, 0, -x0], [1, 0, x1], [0, -1, -z0], [0, 1, z1]], cells = [];
+  for (let q = -1; q <= 6; q++) {
+    const odd = abs(q) % 2 === 1;
+    for (let v = odd ? 0.5 : 0; v >= (odd ? -4.5 : -4); v--) cells.push({ q, v, cuts, green: v === (odd ? -1.5 : -4) });
+  }
+  return plateShape(cells, {
+    notches: [...[0, 2, 4].map((q) => [3.75 * q - 0.8, 3.75 * q + 0.8, z1 - 0.42, z1 + 1]), ...[-1, -3].map((v) => [x1 - 0.42, x1 + 1, ROW * v - 0.8, ROW * v + 0.8])],
+    tabs: [...[0, 2, 4].map((q) => [3.75 * q, z0, 0]), ...[-1, -3].map((v) => [x0, ROW * v, 90])]
+    // Mitte der Platte auf den Nullpunkt, sonst ist sie zu breit für das Dateiformat.
+  }).map((p) => ({ ...p, geometry: p.geometry.translate(-2.5 * 3.75, 0, 2 * ROW) }));
+}
+/** Kleine runde Platte: sieben ganze Kästchen, sechs halbe außen herum. */
+function miniPlate() {
+  const cells = [{ q: 0, v: 0, green: true }];
+  for (let k = 0; k < 6; k++) {
+    const [x, z] = dirOf(k), a = k * 60 * RAD;
+    cells.push({ q: round(x * ROW / 3.75), v: z });
+    cells.push({ q: 2 * cos(a), v: (7.5 * sin(a)) / ROW, green: k === 1 || k === 4, cuts: [[cos(a), sin(a), 7.5]] });
+  }
+  return plateShape(cells, { tabs: [1, 3, 5].map((k) => { const [x, z] = dirOf(k); return [x * 1.5 * ROW, z * 1.5 * ROW, -60 * k]; }) });
+}
+/** Halbe kleine Platte: drei ganze Kästchen und angeschnittene Nachbarn. */
+function halfMiniPlate() {
+  const cut = (q, v, x, z, more = 0) => [x, z, x * 3.75 * q + z * ROW * v + more];
+  // Kleine Ecke außen an einem Kästchen, in Richtung Seite k.
+  const tip = (q, v, k) => {
+    const [dx, dz] = dirOf(k), px = 3.75 * q + dx * ROW / 2, pz = ROW * v + dz * ROW / 2;
+    const side = (s) => { const nx = dx * 0.5 - s * dz * 0.866, nz = dz * 0.5 + s * dx * 0.866; return [nx, nz, nx * (px - s * dz * 1.25) + nz * (pz + s * dx * 1.25)]; };
+    return { q: q + dx * ROW / 3.75, v: v + dz, cuts: [[dx, dz, dx * px + dz * pz + 1], side(1), side(-1)] };
+  };
+  return plateShape([
+    { q: 0, v: 0, green: true }, { q: 0, v: 1 }, { q: 1, v: 1.5, green: true },
+    { q: -1, v: 0.5, cuts: [cut(-1, 0.5, -1, 0)] }, { q: 1, v: 0.5, cuts: [cut(1, 0.5, 0.866, -0.5)] }, { q: 0, v: 2, cuts: [cut(0, 2, -0.5, 0.866)] },
+    tip(0, 0, 0), tip(1, 1.5, 2)
+  ], { tabs: [[dirOf(1)[0] * ROW / 2, dirOf(1)[1] * ROW / 2, -60], [dirOf(5)[0] * ROW / 2, dirOf(5)[1] * ROW / 2, 60], [3.75 + dirOf(1)[0] * ROW / 2, ROW * 1.5 + dirOf(1)[1] * ROW / 2, -60], [3.75, ROW * 2, 0]] });
+}
 const disc = (q, r, n) => (abs(q) + abs(r) + abs(q + r)) / 2 <= n;
 const hexField = (n) => { const o = []; for (let q = -n; q <= n; q++) for (let r = -n; r <= n; r++) if (disc(q, r, n)) o.push([q, r]); return o; };
 const stone = (h, r = 2.4) => relief((x, z) => h - (hexDist(x, z) < r * 0.62 ? h * 0.42 : h * 0.42 * 0) , { outer: (t) => hexAt(r, t), edge: 0.08 });
@@ -218,6 +325,7 @@ function notched(path, { at, outer, n = 220, m = 64 }) {
 
 /** Teile, die es so als 3D-Modell in der App gibt (Name = Modelldatei). */
 export const MODELS = {
+  BasePlate: () => basePlate(),
   Starter: () => whole(['body', relief((x, z) => groove(x, z, [0, 2, 4]))], ['accent', cage()]),
   StarterKnob: () => whole(['accent', relief((x, z) => 0.12 - 0.06 * (1 - smooth(0.05, 0.22, hypot(x, z))), { outer: () => 0.34, seg: 36, rings: 8, edge: 0.03 })]),
   GoalBasin: () => whole(['body', basic([0, 2, 4], false)], ['accent', insertGoal(0.12, 1.56, 0.3)]),
@@ -275,9 +383,10 @@ export const PICTURES = {
   LiftEntrance: () => whole(['body', relief((x, z) => groove(x, z, [5], { from: 0.2 }))], ['green', cyl(0.48, 0.5, 1.15, 0.7, 0.5)], ['green', cyl(0.3, 0.5, 0, 0.7, -0.1)], ...clearTube(0.72, 1.5, 0, 0.72, -0.1)),
   LiftExit: () => whole(...clearTube(0.8, 1.6, 0, 0, 0), ['clear', box(1.35, 1.35, 0, 1.9, 0.12, 1.0)], ['clear', box(1.35, 1.6, -0.48, 1.9, 0.5, 0.1)], ['clear', box(1.35, 1.6, 0.48, 1.9, 0.5, 0.1)]),
   LiftHeightTube: () => whole(...clearTube(0.8, 3.2, 0, 0, 0)),
-  MiniBaseLayer: () => plate(hexField(1), (c) => !c[0] && !c[1]),
-  HalfMiniBaseLayer: () => plate([[0, 0], [0, 1], [1, 1]], (c) => c[0] === c[1]),
-  BaseLayer: () => plate(SLOTS, ([q, r]) => q % 2 === 0 && ((r + q / 2) % 3 + 3) % 3 === 1),
+  MiniBaseLayer: () => miniPlate(),
+  HalfMiniBaseLayer: () => halfMiniPlate(),
+  // Kleiner, damit sie ganz ins Bild passt.
+  BaseLayer: () => basePlate().map((p) => ({ ...p, geometry: p.geometry.scale(0.4, 0.4, 0.4) })),
   MicroBaseLayer: () => whole(['body', hexRing(2.2, 1.45, 0.36)], ['accent', hexRing(1.5, 1.22, 0.44)], ...[1, 3, 5].map((s) => { const [dx, dz] = dirOf(s); return ['body', new THREE.BoxGeometry(1.5, 0.36, 0.7).rotateY((-60 * s) * RAD).translate(dx * 2.05, 0.18, dz * 2.05)]; })),
   LargeClearLayer: () => whole(...hexField(2).map((c) => ['clear', plateCell(c)])),
   SmallClearLayer: () => whole(...hexField(1).map((c) => ['clear', plateCell(c)])),

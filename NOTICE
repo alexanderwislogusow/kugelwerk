@@ -13,6 +13,6 @@ ride-along camera, arrival and piece events), src/lib/scene/models.ts (models
 are bundled), palette.ts and pics.json (colours), names.ts and steps.ts (German by default), piece-names.de.json
 (more German names). data.json and pics.json were generated from its data.
 Own models replace Starter, StarterKnob, GoalBasin, GoalRail, Cannon, Basic*,
-RibbonCurve, Volcano and Spinner (tools/parts.js). pics.json is drawn with
+RibbonCurve, Volcano and Spinner (tools/parts.js); BasePlate is new. pics.json is drawn with
 tools/pictures.mjs, which follows Murmelbahn's piece-pictures.mjs.
 The track builder (src/generator.js) and the app itself are new.

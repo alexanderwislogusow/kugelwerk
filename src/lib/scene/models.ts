@@ -124,7 +124,10 @@ export function modelNames(scene: Scene): string[] {
   const names = new Set(scene.tiles.map((t) => t.kind));
   for (const kind of [...names]) for (const part of movingParts(kind)) names.add(part.model);
   if (scene.walls.some((w) => w.balconies.length)) names.add('Balcony');
-  if (scene.layers.some((l) => l.kind.startsWith('BaseLayer'))) names.add('PlateCell');
+  if (scene.layers.some((l) => l.kind.startsWith('BaseLayer'))) {
+    names.add('PlateCell');
+    names.add('BasePlate');
+  }
   if (scene.layers.some((l) => !l.kind.startsWith('BaseLayer'))) names.add('LayerCell');
   if (scene.pillars.length || scene.tiles.some((t) => t.stackers > 0 && !isTower(t.kind))) {
     names.add('Stacker');
