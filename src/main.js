@@ -68,6 +68,23 @@ function view3d(el, course, options = {}) {
 const owner = (name) => name + (/[sßxz]$/i.test(name) ? '’' : 's');
 const countOf = (have) => Object.values(have).reduce((a, b) => a + b, 0);
 
+/* Display immer an: in der App über Android, im Browser über dessen eigene Sperre. */
+let lock = null;
+async function applyAwake() {
+  if (android) return android.keepOn?.(store.awake);
+  try {
+    if (!store.awake) { await lock?.release(); lock = null; }
+    else if (document.visibilityState === 'visible' && (!lock || lock.released)) lock = await navigator.wakeLock?.request('screen');
+  } catch { /* Der Browser erlaubt es nicht. */ }
+}
+document.addEventListener('visibilitychange', applyAwake);
+/** Macht aus einem Knopf den Schalter dafür. */
+function awakeButton(b) {
+  const label = () => { b.textContent = store.awake ? 'Display immer an ✓' : 'Display immer an'; b.setAttribute('aria-pressed', store.awake); };
+  label();
+  b.onclick = () => { store.awake = !store.awake; save(); applyAwake(); label(); sound.click(); toast(store.awake ? 'Das Display bleibt an, solange das Kugelwerk offen ist.' : 'Das Display geht wieder von selbst aus.'); };
+}
+
 /* ---------- Start ---------- */
 function home() {
   const n = countOf(cat.stock());
@@ -308,8 +325,9 @@ function build(course, back) {
   goBack = back;
   const steps = buildSteps(course.scene, 'de', SMALL_STEPS);
   let at = 0;
-  show(`<div class="make"><div class="pic"><div class="stage"></div></div><div class="step"><div style="display:flex;gap:14px;align-items:center"><button class="back" aria-label="Zurück">${BACK}</button><h2 id="st"></h2></div><div class="prog"><div></div></div><ul></ul><div class="nav"><button class="go alt small" id="prev">Zurück</button><button class="go" id="next">Weiter</button></div></div></div>`, () => build(course, back));
+  show(`<div class="make"><div class="pic"><div class="stage"></div><button class="go alt small awake" id="awake"></button></div><div class="step"><div style="display:flex;gap:14px;align-items:center"><button class="back" aria-label="Zurück">${BACK}</button><h2 id="st"></h2></div><div class="prog"><div></div></div><ul></ul><div class="nav"><button class="go alt small" id="prev">Zurück</button><button class="go" id="next">Weiter</button></div></div></div>`, () => build(course, back));
   const v = view3d($('.stage'), withDefaults(course), { autoplay: false, steps });
+  awakeButton($('#awake'));
   leave = () => v?.dispose();
   const draw = () => {
     v?.setStep(at);
@@ -407,7 +425,7 @@ function settings() {
   goBack = home;
   show(`<div class="page"><div class="bar"><button class="back" aria-label="Zurück">${BACK}</button><h2>Einstellungen</h2></div><div class="body"><div class="info">
     <label for="name"><h3>Wem gehört dieses Kugelwerk?</h3></label><input type="text" id="name" maxlength="18" value="${esc(store.name)}" placeholder="Dein Name" autocomplete="off">
-    <div class="nav" style="flex-wrap:wrap"><button class="go alt small" id="snd"></button><button class="go alt small" id="upd">Neue Sets suchen</button><button class="go alt small" id="wipe">Alles löschen</button></div>
+    <div class="nav" style="flex-wrap:wrap"><button class="go alt small" id="snd"></button><button class="go alt small awake" id="awake"></button><button class="go alt small" id="upd">Neue Sets suchen</button><button class="go alt small" id="wipe">Alles löschen</button></div>
     <h3>Sicherung</h3><p>Speichert Teile und Bahnen in eine Datei. Damit bekommst du alles zurück, auch auf einem anderen Gerät.</p>
     <div class="nav" style="flex-wrap:wrap"><button class="go alt small" id="bak">Sicherung speichern</button><button class="go alt small" id="imp">Sicherung laden</button></div><div id="impask"></div>
     ${android?.getUpdate ? '<h3>Updates</h3><p>Neue Versionen werden geladen und eingebaut, sobald du die App am Startbildschirm verlässt.</p><div class="nav" style="flex-wrap:wrap"><button class="go alt small" id="auto"></button></div>' : ''}
@@ -419,6 +437,7 @@ function settings() {
   $('#name').oninput = (e) => { store.name = e.target.value.trim(); save(); };
   const snd = () => ($('#snd').textContent = store.sound ? 'Ton ausschalten' : 'Ton einschalten');
   snd();
+  awakeButton($('#awake'));
   $('#snd').onclick = () => { store.sound = !store.sound; save(); snd(); sound.wake(); sound.click(); };
   $('#upd').onclick = (e) => { const b = e.currentTarget; reloadSets(b).then(() => { b.disabled = false; b.textContent = 'Neue Sets suchen'; }); };
   $('#bak').onclick = async () => { sound.click(); try { toast(await giveFile(`kugelwerk-sicherung-${new Date().toISOString().slice(0, 10)}.json`, new TextEncoder().encode(backup()), 'application/json')); } catch { toast('Nicht gespeichert.'); } };
@@ -430,7 +449,7 @@ function settings() {
     auto.onclick = () => { store.auto = !store.auto; save(); label(); sound.click(); if (!store.auto) android.holdUpdate(); else if (update) startUpdate(); };
   }
   let sure = false;
-  $('#wipe').onclick = (e) => { if (!sure) { sure = true; e.currentTarget.textContent = 'Wirklich alle Teile und Bahnen löschen?'; return; } wipe(); toast('Alles gelöscht.'); home(); };
+  $('#wipe').onclick = (e) => { if (!sure) { sure = true; e.currentTarget.textContent = 'Wirklich alle Teile und Bahnen löschen?'; return; } wipe(); applyAwake(); toast('Alles gelöscht.'); home(); };
 }
 /** Lässt eine Sicherung auswählen. */
 function takeFile() {
@@ -494,5 +513,6 @@ async function checkOnline() {
   }
   showNews();
 }
+applyAwake();
 home();
 checkOnline();
