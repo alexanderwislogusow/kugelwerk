@@ -62,7 +62,7 @@ function view3d(el, course, options = {}) {
   if (!webglAvailable()) { el.innerHTML = '<p class="empty">Dieses Gerät kann leider kein 3D anzeigen.</p>'; return null; }
   return createCourseView(el, course, { autoplay: true, fullscreen: true, ...options });
 }
-/** Emilia wird zu Emilias, Max zu Max’. */
+/** Anna wird zu Annas, Max zu Max’. */
 const owner = (name) => name + (/[sßxz]$/i.test(name) ? '’' : 's');
 const countOf = (have) => Object.values(have).reduce((a, b) => a + b, 0);
 
@@ -190,7 +190,7 @@ function fresh() {
   const idle = Object.keys(have).filter((p) => have[p] && !USABLE.has(p));
   show(`<div class="page"><div class="bar"><button class="back" aria-label="Zurück">${BACK}</button><h2>Neue Bahn</h2></div>
     <div class="body"><h3>Wie groß?</h3><div class="sizes">${SIZES.map((s, i) => `<button data-i="${i}" aria-pressed="${i === size}"><svg viewBox="0 0 200 72" fill="none" stroke-linecap="round" aria-hidden="true"><path d="${s.d}" stroke="var(--ink)" stroke-width="11"/><path d="${s.d}" stroke="#fff" stroke-width="4"/><circle r="8" fill="var(--hot)"><animateMotion dur="${1.6 + i * 0.9}s" repeatCount="indefinite" path="${s.d}"/></circle></svg><b>${s.name}</b><small>${s.text}</small></button>`).join('')}</div>
-    ${can.length ? `<h3>Das soll unbedingt rein</h3><div class="wishes">${can.map((w) => `<button class="wish" data-k="${w.kind}" aria-pressed="${wishes.includes(w.kind)}"><img src="${cat.pic(w.kind)}" alt="">${esc(cat.tileName(w.kind))}</button>`).join('')}</div>` : ''}
+    ${can.length ? `<h3>Das soll unbedingt rein</h3><div class="wishes">${can.map((w) => `<button class="wish" data-k="${w.kind}" aria-pressed="${wishes.includes(w.kind)}"><img src="${cat.tilePic(w.kind)}" alt="">${esc(cat.tileName(w.kind))}</button>`).join('')}</div>` : ''}
     ${idle.length ? `<p>Noch nicht einbauen kann ich: ${esc(idle.map(cat.partName).join(', '))}.</p>` : ''}</div>
     <div class="dock"><p>Ich probiere viele Bahnen aus und lasse in jeder die Kugeln rechnerisch rollen.</p><button class="go" id="start">Bahn erfinden</button></div></div>`, fresh);
   for (const b of all('.sizes button')) b.onclick = () => { sound.click(); size = +b.dataset.i; for (const x of all('.sizes button')) x.setAttribute('aria-pressed', x === b); };
@@ -314,7 +314,7 @@ function build(course, back) {
     const kindOf = (key) => { const n = +key.slice(1); return key === 'plates' ? 'BaseLayer' : key[0] === 't' ? course.scene.tiles[n].kind : key[0] === 'r' ? { Short: 'StraightSmall', Medium: 'StraightMedium', Long: 'StraightLarge' }[course.scene.rails[n].length] : ''; };
     $('#st').textContent = `Schritt ${at + 1} von ${steps.length}`;
     $('.prog div').style.width = ((at + 1) / steps.length) * 100 + '%';
-    $('.step ul').innerHTML = items.map((it, i) => `<li><button data-i="${i}" aria-pressed="false">${it.number ? `<span class="n">${it.number}</span>` : ''}<img src="${cat.pic(kindOf(it.key))}" alt=""><span>${it.count > 1 ? it.count + ' × ' : ''}${esc(kindOf(it.key) ? cat.tileName(kindOf(it.key)) : it.label)}<small>${esc(it.detail)}</small></span><i></i></button></li>`).join('');
+    $('.step ul').innerHTML = items.map((it, i) => `<li><button data-i="${i}" aria-pressed="false">${it.number ? `<span class="n">${it.number}</span>` : ''}<img src="${cat.tilePic(kindOf(it.key))}" alt=""><span>${it.count > 1 ? it.count + ' × ' : ''}${esc(kindOf(it.key) ? cat.tileName(kindOf(it.key)) : it.label)}<small>${esc(it.detail)}</small></span><i></i></button></li>`).join('');
     for (const b of all('.step li button')) b.onclick = () => {
       const on = b.getAttribute('aria-pressed') !== 'true';
       b.setAttribute('aria-pressed', on); b.querySelector('i').textContent = on ? '✓' : '';

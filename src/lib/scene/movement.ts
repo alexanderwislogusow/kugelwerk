@@ -187,7 +187,7 @@ export function linkAngles(link: Link, moves: Move[], now: number): number[] {
 
 const PARTS: Record<string, Part[]> = {
   Bridge: BRIDGE,
-  Starter: [{ motion: 'button', model: 'StarterKnob', pivot: pivotOf('StarterKnob'), travel: 0.4 }],
+  Starter: [{ motion: 'button', model: 'StarterKnob', pivot: pivotOf('StarterKnob'), travel: 0.1 }],
   Catapult: [arm('CatapultArm', 0, [0, 125, 165], 'throw')],
   DipperLeft: [DIPPER],
   DipperRight: [DIPPER],

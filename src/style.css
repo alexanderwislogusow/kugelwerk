@@ -29,16 +29,16 @@ input[type=search],input[type=text],input[type=number]{background:#fff;color:var
 .find{display:flex;gap:12px;margin-bottom:8px;max-width:760px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,218px),1fr));gap:14px;margin:12px 0 28px}
 .card{position:relative;background:var(--soft);border-radius:18px;padding:14px;display:flex;flex-direction:column;gap:8px;transition:background .2s,transform .2s}
-.card.on{background:var(--green)}.card.pop{animation:pop .35s}@keyframes pop{40%{transform:scale(1.06) rotate(-1deg)}}
-.pics{height:96px;display:flex;justify-content:center;align-items:center}.pics img{height:92px;width:92px;object-fit:contain;margin-inline:-13px;filter:drop-shadow(0 4px 3px #0004)}
+.card.on{background:#fff;box-shadow:inset 0 0 0 5px var(--green)}.card.pop{animation:pop .35s}@keyframes pop{40%{transform:scale(1.06) rotate(-1deg)}}
+.pics{height:112px;display:flex;justify-content:center;align-items:center}.pics img{height:104px;width:104px;object-fit:contain;margin-inline:-14px;filter:drop-shadow(0 4px 3px #0004)}
 .card b{font-size:21px;line-height:1.1;font-weight:700}.card small{font-size:17px;opacity:.85;line-height:1.2}
-.num{display:flex;align-items:center;justify-content:space-between;margin-top:auto;gap:8px}.num button{width:52px;height:48px;border-radius:13px;background:#fff;color:var(--ink);font-size:32px;line-height:1;font-weight:700}.num .plus{background:var(--ink);color:#fff}.num output{font-size:29px;font-weight:800}
+.num{display:flex;align-items:center;justify-content:space-between;margin-top:auto;gap:8px}.num button{width:52px;height:48px;border-radius:13px;background:#fff;color:var(--ink);font-size:32px;line-height:1;font-weight:700}.card.on .num output{background:var(--green);border-radius:12px;min-width:58px;text-align:center}.num .plus{background:var(--ink);color:#fff}.num output{font-size:29px;font-weight:800}
 .num button:disabled{opacity:.35}
 .sum{display:flex;gap:10px 26px;flex-wrap:wrap;font-size:20px;margin-bottom:14px}.sum b{font-size:30px;font-style:italic}
 .empty{max-width:520px;margin:6vh auto;text-align:center;display:grid;gap:18px;justify-items:center}.empty img{width:150px}
 /* Neue Bahn */
 .sizes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:14px 0 30px;max-width:980px}.sizes button{background:var(--soft);border-radius:20px;padding:18px;text-align:left;display:grid;gap:8px;align-content:end;min-height:172px}.sizes button[aria-pressed=true]{background:var(--green);box-shadow:0 0 0 4px var(--ink)}.sizes svg{width:100%;height:70px}.sizes b{font-size:28px;font-style:italic;font-weight:800;line-height:1}
-.wishes{display:flex;flex-wrap:wrap;gap:12px;margin:14px 0 24px}.wish{background:var(--soft);border-radius:18px;padding:8px 12px 12px;width:128px;text-align:center;line-height:1.1}.wish img{height:80px;width:100%;object-fit:contain;display:block}.wish[aria-pressed=true]{background:var(--green);box-shadow:0 0 0 4px var(--ink)}
+.wishes{display:flex;flex-wrap:wrap;gap:12px;margin:14px 0 24px}.wish{background:var(--soft);border-radius:18px;padding:8px 12px 12px;width:128px;text-align:center;line-height:1.1}.wish img{height:80px;width:100%;object-fit:contain;display:block}.wish[aria-pressed=true]{background:#fff;box-shadow:0 0 0 4px var(--ink)}
 .dock{flex:none;padding:14px 24px max(16px,env(safe-area-inset-bottom));background:var(--green);display:flex;gap:16px;align-items:center;flex-wrap:wrap}.dock p{flex:1 1 200px}
 /* Laden */
 .load{position:absolute;inset:0;background:var(--green);display:grid;place-content:center;justify-items:center;gap:20px;text-align:center;z-index:5;padding:20px}.load svg{width:min(560px,86vw);overflow:visible}
@@ -49,7 +49,7 @@ input[type=search],input[type=text],input[type=number]{background:#fff;color:var
 .need{position:absolute;right:20px;top:90px;bottom:110px;width:min(330px,80vw);background:#fff;border-radius:20px;padding:18px;overflow-y:auto;animation:in .25s}.need ul{list-style:none;margin:10px 0 0;padding:0}.need li,.step li{display:flex;gap:10px;align-items:center;padding:5px 0}.need img,.step img{width:54px;height:54px;object-fit:contain;flex:none}.need b{margin-left:auto;font-size:26px}
 /* Bauen */
 .make{display:grid;grid-template-columns:minmax(0,1fr) 380px;height:100%;background:#fff}.make .pic{position:relative;overflow:hidden}.step{display:flex;flex-direction:column;padding:max(20px,env(safe-area-inset-top)) 20px max(18px,env(safe-area-inset-bottom));gap:12px;min-height:0}
-.step ul{list-style:none;margin:0;padding:0;overflow-y:auto;flex:1}.step li button{display:flex;width:100%;gap:12px;align-items:center;text-align:left;background:var(--soft);border-radius:15px;padding:8px 12px;min-height:68px;line-height:1.15}.step li small{display:block;font-size:17px;opacity:.85}.step li button[aria-pressed=true]{background:var(--green)}
+.step ul{list-style:none;margin:0;padding:0;overflow-y:auto;flex:1}.step li button{display:flex;width:100%;gap:12px;align-items:center;text-align:left;background:var(--soft);border-radius:15px;padding:8px 12px;min-height:68px;line-height:1.15}.step li small{display:block;font-size:17px;opacity:.85}.step li button[aria-pressed=true]{background:#fff;box-shadow:inset 0 0 0 4px var(--green)}
 .step i{margin-left:auto;width:32px;height:32px;border-radius:50%;border:3px solid currentColor;flex:none;display:grid;place-items:center;font-style:normal;font-weight:800}.step .n{width:34px;height:34px;border-radius:50%;background:var(--ink);color:#fff;display:grid;place-items:center;font-weight:800;flex:none}
 .prog{height:14px;border-radius:7px;background:var(--mute);overflow:hidden}.prog div{height:100%;background:var(--green);border-radius:7px;transition:width .4s}
 .nav{display:flex;gap:12px}.nav .go:last-child{flex:1}
@@ -70,3 +70,4 @@ a.card{color:var(--ink);text-decoration:none}a.card em{font-style:normal;font-we
 @media(max-width:520px){.top{flex-wrap:wrap}.top .t{flex:1 1 calc(100% - 80px)}.top .t h2{font-size:28px}.top .tabs{margin-left:68px}}
 .info .nav .go:last-child{flex:none}
 .page .body .alt,.step .alt{background:var(--mute)}
+.card[data-part] .pics{height:150px}.card[data-part] .pics img{height:150px;width:180px;margin:0}

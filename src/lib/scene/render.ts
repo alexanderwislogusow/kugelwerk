@@ -24,7 +24,7 @@ import {
   zipMastTop
 } from './geometry';
 import type { Scene, SceneExit, SceneResponse, SceneTile } from './types';
-import { COLOURS, FAMILY_COLOURS, LIGHT_COLOURS, MARBLE_COLOURS, type Palette } from './palette';
+import { bodyColour as colourOf, roleColour, COLOURS, FAMILY_COLOURS, PLATE_GREEN, STACKER_SMALL, LIGHT_COLOURS, MARBLE_COLOURS, type Palette } from './palette';
 import { loadModels, loadedModels, STRAIGHT_RAILS, type Model, type Role } from './models';
 import { pieceLabel } from './names';
 import type { BuildStep } from './steps';
@@ -316,7 +316,7 @@ function geometryOf(model: Model, level: number): Map<Role, THREE.BufferGeometry
     );
     modelGeometry.set(model, levels);
   }
-  return levels[level];
+  return levels[Math.min(level, levels.length - 1)];
 }
 
 /** Collects the pieces drawn from models. */
@@ -594,6 +594,7 @@ export function buildCourse(
   const used = new Set(scene.tiles.map((t) => t.holder));
   const plateMat = mats.standard(mats.c.plate, { roughness: 0.85 });
   const rimMat = mats.standard(mats.c.plateRim, { roughness: 0.8 });
+  const greenRim = mats.standard(PLATE_GREEN, { roughness: 0.8 });
   const slotMat = mats.standard(mats.c.plateSlot, { roughness: 0.9 });
   const fadedPlate = mats.standard(mats.c.plate, {
     roughness: 0.85,
@@ -626,7 +627,9 @@ export function buildCourse(
         const [x, z] = pos(c);
         partOf([x, z, layer.upper]);
         if (crowd?.has('PlateCell')) {
-          crowd.add('PlateCell', at(x, y, z), (role) => (role === 'dark' ? seat : rim), {
+          // Some places on a plate are green, as on the real one.
+          const green = !empty && c[0] % 2 === 0 && (((c[1] + c[0] / 2) % 3) + 3) % 3 === 1;
+          crowd.add('PlateCell', at(x, y, z), (role) => (green ? greenRim : role === 'dark' ? seat : rim), {
             shadow: false,
             outline: false
           });
@@ -672,6 +675,7 @@ export function buildCourse(
   // One prism per column, with a line where two stackers meet: big courses
   // have ten thousand stackers, and a prism each cost most of the triangles.
   const columnMat = mats.standard(mats.c.column, { roughness: 0.5 });
+  const smallMat = mats.standard(STACKER_SMALL, { roughness: 0.5 });
   const stackers =
     scene.tiles.reduce((n, t) => n + t.stackers, 0) / 2 +
     scene.pillars.reduce((n, p) => n + p.upper - p.lower, 0) / 2;
@@ -681,7 +685,9 @@ export function buildCourse(
       for (let h = from; h < to;) {
         const small = (to - h) % 2 === 1;
         partOf([x, z, h + (small ? 1 : 2)]);
-        crowd.add(small ? 'StackerSmall' : 'Stacker', at(x, levelHeight(h), z), () => columnMat);
+        crowd.add(small ? 'StackerSmall' : 'Stacker', at(x, levelHeight(h), z), () =>
+          small ? smallMat : columnMat
+        );
         h += small ? 1 : 2;
       }
       return;
@@ -855,14 +861,18 @@ function addTile(
 
   const model = crowd?.models.get(tile.kind);
   if (crowd && model) {
+    const own = colourOf(tile.kind);
     const looks: Record<Role, () => THREE.Material> = {
-      body: () => mats.standard(mats.c.body, { roughness: 0.42 }),
-      dark: () => mats.standard(mats.c.groove, { roughness: 0.55 }),
+      body: () => mats.standard(own ?? mats.c.body, { roughness: 0.42 }),
+      dark: () =>
+        mats.standard(own ? new THREE.Color(own).multiplyScalar(0.72).getHex() : mats.c.groove, {
+          roughness: 0.55
+        }),
       accent: () => mats.shiny(colour, { roughness: 0.38 }),
       pale: () =>
         isTower(tile.kind)
-          ? mats.standard(mats.c.column, { roughness: 0.5 })
-          : mats.standard(mats.c.pale, { roughness: 0.4 }),
+          ? mats.standard(own ?? mats.c.column, { roughness: 0.5 })
+          : mats.standard(own ?? mats.c.pale, { roughness: 0.4 }),
       steel: () => mats.shiny(0xaab0b6, { roughness: 0.22, metalness: 1, envMapIntensity: 0.7 }),
       post: () => mats.standard(mats.c.post, { roughness: 0.5 }),
       clear: () =>
@@ -878,7 +888,13 @@ function addTile(
     const spot = at(cx, base, cz).multiply(
       new THREE.Matrix4().makeRotationY((tile.rotation * Math.PI) / 3)
     );
-    crowd.add(tile.kind, spot, (role) => looks[role]());
+    crowd.add(tile.kind, spot, (role) => {
+      const special = roleColour(tile.kind, role);
+      if (special === null) return looks[role]();
+      return role === 'steel'
+        ? mats.shiny(special, { roughness: 0.22, metalness: 1, envMapIntensity: 0.7 })
+        : mats.standard(special, { roughness: 0.45 });
+    });
     const landing = scene.spans?.find((s) => s.tile === index)?.ends[1].point;
     for (const part of movingParts(tile.kind)) {
       if (!crowd.has(part.model)) continue;

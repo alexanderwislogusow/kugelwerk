@@ -24,7 +24,7 @@
     "TransferArm": 3.5
   },
   "pivots": {
-    "StarterKnob": [0, 1.52, 0],
+    "StarterKnob": [0, 1.13, 0],
     "CatapultArm": [0, 2.44, 0],
     "DipperScoop": [1.1691, 1.21, -0.675],
     "HammerArm": [0, 1.9, 0],

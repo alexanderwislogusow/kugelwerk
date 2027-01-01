@@ -35,26 +35,26 @@ export interface Palette {
 
 export const COLOURS: Palette = {
   table: 0x8fc31f,
-  plate: 0x2b3330,
-  plateSlot: 0x212826,
-  plateRim: 0x3f4945,
-  ivory: 0xffffff,
-  groove: 0x9aa39e,
-  grooveLight: 0xc9d0cb,
-  dark: 0x343b38,
+  plate: 0xd3d8ce,
+  plateSlot: 0xd5dacf,
+  plateRim: 0xe4e8df,
+  ivory: 0xfcfcf9,
+  groove: 0xdfe3de,
+  grooveLight: 0xf1f3ef,
+  dark: 0x3a4147,
   lip: 0xffffff,
-  body: 0xffffff,
+  body: 0xfcfcf9,
   pale: 0xffffff,
-  post: 0x4a534f,
-  clip: 0x7a837e,
-  stacker: 0xd3d9d5,
-  column: 0xb4bdb7,
-  glass: 0xe2f2d8,
-  rail: 0xf6f9f4,
-  wall: 0xaab5ae,
-  balcony: 0xb1bab4,
+  post: 0x59616a,
+  clip: 0xb9c3c6,
+  stacker: 0x8b959f,
+  column: 0x8b959f,
+  glass: 0xe9f3f6,
+  rail: 0xdbe3ea,
+  wall: 0xe3ecef,
+  balcony: 0xe3ecef,
   marble: 0xe8572a,
-  edge: 0x1c2421,
+  edge: 0x2b3330,
   edgeOpacity: 0.45
 };
 
@@ -87,21 +87,50 @@ export const LIGHT_COLOURS: Palette = {
   edgeOpacity: 0.9
 };
 
-/** What moves is violet, apart from the start, the finish and the marbles' ways. */
+/** The green of the real mechanisms and inserts. */
+export const GREEN = 0x84dc2e;
 export const FAMILY_COLOURS: Record<Family, number> = {
-  start: 0xec5a24,
-  finish: 0xf4b53a,
-  track: 0x8e979c,
-  tunnel: 0x6b7f8c,
-  switch: 0x6246c6,
-  mechanism: 0x8258e0,
-  skytrax: 0x5fb3e3,
-  holder: 0x9aa4a9,
-  stacker: 0xe4ebee
+  start: GREEN,
+  finish: GREEN,
+  track: GREEN,
+  tunnel: GREEN,
+  switch: GREEN,
+  mechanism: GREEN,
+  skytrax: GREEN,
+  holder: GREEN,
+  stacker: 0x8b959f
 };
+export const STACKER_SMALL = 0x30363c;
+export const PLATE_GREEN = 0xc3dd4a;
+
+/** Pieces whose body is not white, as they are in the box. */
+export function bodyColour(name: string): number | null {
+  const kind = name.replace('Part:', '');
+  if (kind === 'Stacker' || kind === 'Catcher') return 0x8b959f;
+  if (kind.startsWith('LightStacker')) return 0xdfe7ea;
+  if (kind === 'LightBase') return 0xe6ecef;
+  if (kind.startsWith('Releaser')) return 0x646d75;
+  if (/^(Straight(Small|Medium|Large)|Bernoulli|Slow|Narrow|DropHill|DropValley)$/.test(kind)) return 0xc3d0dc;
+  if (kind === 'StackerSmall' || kind === 'KstHs5') return STACKER_SMALL;
+  if (kind === 'KstHs20') return 0xd9dde0;
+  if (kind.startsWith('StackerTower')) return 0x4b535c;
+  if (/^(Connect|Sound|Controller)$/.test(kind)) return 0x4b535c;
+  if (kind === 'StackerAngled') return GREEN;
+  if (/^(Kst|Connector)/.test(kind)) return 0x80bd2c;
+  return null;
+}
+
+/** Single surfaces that differ from the usual colour of their role. */
+export function roleColour(name: string, role: string): number | null {
+  const kind = name.replace('Part:', '');
+  if (/^(Spiral|ThreeEntranceFunnel)$/.test(kind) && role === 'accent') return 0xfcfcf9;
+  if (/BaseLayer$/.test(kind) && role === 'blue') return PLATE_GREEN;
+  if (kind === 'MarbleGold' && role === 'steel') return 0xd9a21b;
+  return null;
+}
 
 /** Further marbles after the first get these, in order. */
-export const MARBLE_COLOURS = [0xe8572a, 0xf0b33c, 0x3f9be0, 0xd65db1, 0xffffff];
+export const MARBLE_COLOURS = [0xdd2f28, 0x2878e0, 0x23994a, 0x8e98a1, 0xe0a92e];
 
 export function css(colour: number): string {
   return `#${colour.toString(16).padStart(6, '0')}`;

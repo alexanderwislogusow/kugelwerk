@@ -41,6 +41,9 @@ export const partText = (p) => info.get(p)?.text?.[1] ?? '';
 export const groupOf = (p) => info.get(p)?.group ?? 'other';
 export const pic = (p) => pics[p] ?? pics[PIC[p]] ?? pics[info.get(p)?.variants[0]?.kind] ?? '';
 
+/** Bild eines fertigen Steins, bei Einsätzen also samt weißem Grundstein. */
+export const tilePic = (k) => pics['Stein:' + k] ?? pic(k);
+
 /** Alle Sets: die mitgelieferten und die später nachgeladenen. */
 export const sets = () => [...data.sets, ...store.extra.filter((x) => !data.sets.some((s) => s.id === x.id))];
 let seen = -1, pictures = {};

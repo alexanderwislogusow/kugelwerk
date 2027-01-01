@@ -94,9 +94,16 @@ export function decodeModel(bytes: Uint8Array): Model {
 }
 
 const loaded = new Map<string, Model>();
+const added = new Set<string>();
+/** Adds a model that has no file, for drawing the part pictures. */
+export function addModel(name: string, model: Model) {
+  loaded.set(name, model);
+  added.add(name);
+}
 const loading = new Map<string, Promise<void>>();
 
 function load(name: string): Promise<void> {
+  if (added.has(name)) return Promise.resolve();
   let job = loading.get(name);
   if (!job) {
     job = Promise.resolve(files[`./models/${name}.bin`]).then((url) => {
@@ -124,7 +131,7 @@ export function modelNames(scene: Scene): string[] {
     names.add('StackerSmall');
   }
   if (scene.rails.length) for (const name of STRAIGHT_RAILS) names.add(name);
-  return [...names].filter((name) => `./models/${name}.bin` in files);
+  return [...names].filter((name) => added.has(name) || `./models/${name}.bin` in files);
 }
 
 /** Loads the models of a course. Resolves once all are there. */

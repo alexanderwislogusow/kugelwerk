@@ -239,6 +239,8 @@ function attempt(stock0, wishes, target, rand, starts) {
       if (!floor.has(key(q.cell))) continue;
       for (const [kind, g] of Object.entries(ENDS)) {
         if (!can(stock, g.parts) || !clearOver(q.cell, lv, 5) || used + lv > units) continue;
+        // Die Zielschiene liegt unten auf der Platte, nicht auf Höhensteinen.
+        if (kind === 'GoalRail' && lv > 0) continue;
         for (const s of g.in) {
           // Ziele möglichst tief.
           offer(fit - lv * 0.8 + (closing ? 10 : -9), { q, lv, e, goal: kind, rot: mod(s - back) });
