@@ -62,13 +62,15 @@ function view3d(el, course, options = {}) {
   if (!webglAvailable()) { el.innerHTML = '<p class="empty">Dieses Gerät kann leider kein 3D anzeigen.</p>'; return null; }
   return createCourseView(el, course, { autoplay: true, fullscreen: true, ...options });
 }
+/** Emilia wird zu Emilias, Max zu Max’. */
+const owner = (name) => name + (/[sßxz]$/i.test(name) ? '’' : 's');
 const countOf = (have) => Object.values(have).reduce((a, b) => a + b, 0);
 
 /* ---------- Start ---------- */
 function home() {
   const n = countOf(cat.stock());
   show(`<div class="home" style="height:100%"><div class="stage" aria-hidden="true"></div><div class="front">
-    <div><h1>${store.name ? esc(store.name) + 's Kugelwerk' : 'Kugelwerk'}</h1><p class="sub">${n ? `${n} Teile warten auf eine neue Bahn.` : 'Zeig mir deine Teile, und ich erfinde dir neue Bahnen.'}</p></div>
+    <div><h1>${store.name ? esc(owner(store.name)) + ' Kugelwerk' : 'Kugelwerk'}</h1><p class="sub">${n ? `${n} Teile warten auf eine neue Bahn.` : 'Zeig mir deine Teile, und ich erfinde dir neue Bahnen.'}</p></div>
     <div id="news"></div>
     <div><div class="menu">
       <button class="go" id="m-new">Neue Bahn<small>erfinden lassen</small></button>
