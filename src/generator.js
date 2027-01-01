@@ -290,7 +290,7 @@ function attempt(stock0, wishes, target, rand, starts) {
       rails.push({ length: q.rail.length, a: [from.cell, end.side, end.lv], b: [q.cell, back, best.lv] });
       for (const [k, h] of q.mid) over.set(k, [...(over.get(k) ?? []), h]);
     }
-    edge.set(end.tile + ':' + end.side, { to, side: back });
+    edge.set(end.tile + ':' + end.side, { to, side: back, rail: q.rail });
     tiles[end.tile].busy.add(end.side);
     tiles[to].busy.add(back);
     if (best.way && !best.done) {
@@ -304,22 +304,17 @@ function attempt(stock0, wishes, target, rand, starts) {
     }
   }
   if (wish.length) return null;
-  // Höhensteine aufteilen: große zuerst, fehlende durch zwei kleine ersetzen.
-  let large = 0, small = 0;
-  for (const t of tiles) { large += t.level >> 1; small += t.level & 1; }
-  const short = Math.max(0, large - (stock.Stacker ?? 0));
-  if (small + 2 * short > (stock.StackerSmall ?? 0)) return null;
-  return { tiles, rails, edge, plates, start, outs: order.map((o) => mod(o - tiles[start].rot)), stackers: { large: large - short, small: small + 2 * short } };
+  return { tiles: tiles.map(({ kind, cell, level, rot }) => ({ kind, cell, level, rot })), edge, outs: order.map((o) => [start, mod(o - tiles[start].rot)]) };
 }
 
 /** Lässt alle Kugeln rollen. null, wenn eine nicht ankommt. */
 export function roll(layout) {
-  const { tiles, edge, start, outs } = layout;
+  const { tiles, edge, outs } = layout;
   const state = new Map(), spent = new Map();
   const runs = [];
-  const rounds = tiles.some((t) => SPEC[t.kind]?.split) ? 2 : 1;
+  const rounds = tiles.some((t) => t && SPEC[t.kind]?.split) ? 2 : 1;
   for (let round = 0; round < rounds; round++) {
-    for (const out of outs) {
+    for (const [start, out] of outs) {
       const steps = [{ tile: start, entered: null, left: out, time: round * 6 }];
       let tile = start, side = out, e = 2, lv = tiles[start].level, flat = 0;
       for (let n = 0; ; n++) {
@@ -347,7 +342,7 @@ export function roll(layout) {
         const cells = (Math.abs(t.cell[0] - tiles[tile].cell[0]) + Math.abs(t.cell[1] - tiles[tile].cell[1]) + Math.abs(t.cell[0] - tiles[tile].cell[0] + t.cell[1] - tiles[tile].cell[1])) / 2;
         e = Math.min(MAX_E, e + drop - (cells > 1 ? 0.25 * cells : 0));
         flat = drop ? 0 : flat + 1;
-        if (e < 0.5 || flat > 6 || e < (spec.need ?? 0)) return null;
+        if (e < 0.5 || flat > 6 || e < (spec.need ?? 0) || (w.sharp && e > 6)) return null;
         if (spec.once) {
           const c = (spent.get(go.to) ?? 0) + 1;
           spent.set(go.to, c);
@@ -421,11 +416,277 @@ function uniquePairs(flow) {
   return [...s.values()];
 }
 
+/* ---------- Bahnen erweitern ---------- */
+// Mehr Steine werden unübersichtlich und für ein Tablet zu langsam.
+const MOST = 90;
+const floorOf = (n) => new Set(PLATES.slice(0, n).flatMap((p) => SLOTS.map((s) => key([p[0] + s[0], p[1] + s[1]]))));
+const partsOf = (kind) => (SPEC[kind] ?? STARTS[kind] ?? ENDS[kind]).parts;
+/** Höhe, auf der die Kugel an dieser Seite hinaus- oder hineinrollt. */
+const leaveAt = (t, side) => t.level + (SPEC[t.kind] ? (SPEC[t.kind].lift ? offOf : offLow)(t.kind, mod(side + t.rot)) : 0);
+const enterAt = (t, side) => t.level + (SPEC[t.kind] ? offOf(t.kind, mod(side + t.rot)) : 0);
+const roomFor = (kind) => SPEC[kind]?.tall ?? (SPEC[kind] ? 4 : ENDS[kind] ? 5 : 6);
+const walk = (c, side, n) => [c[0] + SIDE[side][0] * n, c[1] + SIDE[side][1] * n];
+const split = (k) => k.split(':').map(Number);
+/** Was noch im Vorrat ist. */
+function left(layout, stock) {
+  const rest = { ...stock };
+  for (const t of layout.tiles) if (t) take(rest, partsOf(t.kind));
+  for (const e of layout.edge.values()) if (e.rail) rest[e.rail.part]--;
+  return rest;
+}
+/** Große Höhensteine zuerst, fehlende durch zwei kleine ersetzt. null, wenn es nicht reicht. */
+function heights(tiles, stock) {
+  let large = 0, small = 0;
+  for (const t of tiles) if (t) { large += t.level >> 1; small += t.level & 1; }
+  const short = Math.max(0, large - (stock.Stacker ?? 0));
+  if (small + 2 * short > (stock.StackerSmall ?? 0)) return null;
+  return { large: large - short, small: small + 2 * short };
+}
+/** Prüft eine Bahn komplett: Vorrat, Platz, Gefälle und ob jede Kugel ankommt. */
+function check(layout, env) {
+  const { tiles, edge } = layout;
+  const at = new Map(), over = new Map(), rest = left(layout, env.stock);
+  for (const p in rest) if (rest[p] < 0) return null;
+  if (!heights(tiles, env.stock)) return null;
+  for (const t of tiles) {
+    if (!t) continue;
+    const k = key(t.cell);
+    if (t.level < 0 || at.has(k) || !env.floor.has(k) || (t.kind === 'GoalRail' && t.level)) return null;
+    at.set(k, t);
+  }
+  for (const [k, e] of edge) {
+    const [ti, side] = split(k), a = tiles[ti], b = tiles[e.to], n = e.rail?.n ?? 1;
+    const h = leaveAt(a, side), drop = h - enterAt(b, e.side);
+    if (drop < 0 || drop > (e.rail?.max ?? 2)) return null;
+    for (let i = 1; i < n; i++) {
+      const c = key(walk(a.cell, side, i)), y = h - (drop * i) / n, t = at.get(c), others = over.get(c) ?? [];
+      if (t && y < t.level + roomFor(t.kind)) return null;
+      if (others.some((o) => Math.abs(o - y) < 4)) return null;
+      over.set(c, [...others, y]);
+    }
+  }
+  const marbles = roll(layout);
+  if (!marbles) return null;
+  const seen = new Set(marbles.flatMap((m) => m.run.steps.map((s) => s.tile)));
+  return seen.size === at.size ? { marbles, count: at.size } : null;
+}
+function rate(layout, ok, env) {
+  const kinds = new Set(layout.tiles.filter(Boolean).map((t) => t.kind));
+  let score = kinds.size * 1.5 + railsIn(layout) * 1.5 + layout.outs.length * 2 + Math.max(...ok.marbles.map((m) => m.run.steps.length)) * 0.5;
+  for (const k of kinds) score += (SPEC[k]?.star ?? 0) * 2;
+  // So nah wie möglich an die gewünschte Größe.
+  return score - Math.abs(env.goal - ok.count) * 3;
+}
+const pick = (list, rand) => list[Math.floor(rand() * list.length)];
+/** Neuer Weg ab Stein ti, Seite side: k neue Steine, dann nach goal oder in ein Ziel. */
+function route(layout, ti, side, k, goal, env, rand) {
+  const { tiles, edge } = layout, rest = left(layout, env.stock);
+  const at = new Map(), busy = new Set();
+  tiles.forEach((t, i) => t && at.set(key(t.cell), i));
+  for (const [x, e] of edge) { busy.add(x); busy.add(e.to + ':' + e.side); }
+  for (const [t, s] of layout.outs) busy.add(t + ':' + s);
+  if (goal) busy.delete(goal.to + ':' + goal.side);
+  let from = ti, out = side;
+  const reach = (n) => (n === 1 ? { max: 2, rail: null } : rest[RAILS[n - 2].part] > 0 ? { max: RAILS[n - 2].max, rail: RAILS[n - 2] } : null);
+  const join = (to, s, rail) => {
+    edge.set(from + ':' + out, { to, side: s, rail });
+    busy.add(from + ':' + out); busy.add(to + ':' + s);
+    if (rail) rest[rail.part]--;
+  };
+  const steep = rand();
+  const fall = (max) => (rand() < steep ? 0 : Math.floor(rand() * (max + 1)));
+  const place = (cell, lv, rail, fits) => {
+    const back = mod(out + 3), options = [];
+    for (const [kind, spec] of Object.entries(SPEC)) {
+      if (spec.split || !can(rest, spec.parts) || (spec.marbles && !(rest.MarbleSilver > 0))) continue;
+      for (const w of spec.ways) {
+        const rot = mod(w.from - back), to = mod(w.to - rot), level = lv - w.inOff;
+        if (level < 0 || !fits(to, level + w.outOff)) continue;
+        // Besondere Steine gern, enge Kurven und Weichenteile seltener.
+        const n = spec.star ? 3 : spec.merge || w.sharp ? 1 : 2;
+        for (let i = 0; i < n; i++) options.push([kind, rot, to, level]);
+      }
+    }
+    if (!options.length) return false;
+    const [kind, rot, to, level] = pick(options, rand);
+    const i = tiles.push({ kind, cell, level, rot }) - 1;
+    at.set(key(cell), i);
+    take(rest, SPEC[kind].parts);
+    join(i, back, rail);
+    from = i; out = to;
+    return true;
+  };
+  for (let i = 0; i < k; i++) {
+    const here = tiles[from], lv = leaveAt(here, out);
+    if (goal && i === k - 1) {
+      // Der letzte Stein muss auf beiden Geraden liegen.
+      const b = tiles[goal.to], low = enterAt(b, goal.side), spots = [];
+      for (let n = 1; n <= 4; n++) for (let m = 1; m <= 4; m++) {
+        const c = walk(here.cell, out, n), d = walk(b.cell, goal.side, m);
+        if (c[0] === d[0] && c[1] === d[1] && !at.has(key(c)) && env.floor.has(key(c)) && reach(n) && reach(m)) spots.push([c, n, m]);
+      }
+      if (!spots.length) return false;
+      const [c, n, m] = pick(spots, rand), r1 = reach(n), max = reach(m).max;
+      const need = Math.max(0, lv - low - max), most = Math.min(r1.max, lv - low);
+      if (need > most) return false;
+      const d = need + Math.floor(rand() * (most - need + 1));
+      if (!place(c, lv - d, r1.rail, (to, l) => to === mod(goal.side + 3) && l >= low && l - low <= max)) return false;
+      const r2 = reach(m);
+      if (!r2) return false;
+      join(goal.to, goal.side, r2.rail);
+      return true;
+    }
+    const n = 1 + Math.floor(rand() * 4), r = reach(n), cell = walk(here.cell, out, n);
+    if (!r || !env.floor.has(key(cell))) return false;
+    const d = fall(Math.min(r.max, lv)), old = at.get(key(cell)), back = mod(out + 3);
+    if (old !== undefined) {
+      // Einen gebauten Stein auf seiner freien Spur kreuzen.
+      const t = tiles[old], spec = SPEC[t.kind];
+      if (!spec || spec.split || spec.once || busy.has(old + ':' + back)) return false;
+      const w = spec.ways.find((x) => mod(x.from - t.rot) === back && !busy.has(old + ':' + mod(x.to - t.rot)));
+      const drop = lv - enterAt(t, back);
+      if (!w || drop < 0 || drop > r.max) return false;
+      join(old, back, r.rail);
+      from = old; out = mod(w.to - t.rot);
+      i--;
+      if (layout.edge.size > 400) return false;
+      continue;
+    }
+    if (!place(cell, lv - d, r.rail, (to) => env.floor.has(key(walk(cell, to, 1))))) return false;
+  }
+  const here = tiles[from], lv = leaveAt(here, out), back = mod(out + 3);
+  if (goal) {
+    const b = tiles[goal.to];
+    for (let n = 1; n <= 4; n++) {
+      const c = walk(here.cell, out, n);
+      if (c[0] !== b.cell[0] || c[1] !== b.cell[1] || goal.side !== back || !reach(n)) continue;
+      join(goal.to, goal.side, reach(n).rail);
+      return true;
+    }
+    return false;
+  }
+  // Ohne festes Ende: in einen anderen Weg einmünden oder ein neues Ziel setzen.
+  const ends = [];
+  for (let n = 1; n <= 4; n++) {
+    const r = reach(n), cell = walk(here.cell, out, n), old = at.get(key(cell));
+    if (!r || !env.floor.has(key(cell))) continue;
+    if (old !== undefined) {
+      const t = tiles[old], drop = lv - enterAt(t, back);
+      if (busy.has(old + ':' + back) || drop < 0 || drop > r.max) continue;
+      const open = ENDS[t.kind] ? ENDS[t.kind].in.some((s) => mod(s - t.rot) === back)
+        : SPEC[t.kind] && !SPEC[t.kind].split && SPEC[t.kind].ways.some((w) => mod(w.from - t.rot) === back && edge.has(old + ':' + mod(w.to - t.rot)));
+      if (open) ends.push(() => join(old, back, r.rail));
+      continue;
+    }
+    for (const [kind, g] of Object.entries(ENDS)) {
+      if (!can(rest, g.parts)) continue;
+      const level = Math.max(0, lv - r.max);
+      if (kind === 'GoalRail' && level) continue;
+      ends.push(() => join(tiles.push({ kind, cell, level, rot: mod(pick(g.in, rand) - back) }) - 1, back, r.rail));
+    }
+  }
+  if (!ends.length) return false;
+  pick(ends, rand)();
+  return true;
+}
+/** Eine zufällige Änderung an einer Kopie. */
+function change(base, env, rand) {
+  const layout = { tiles: [...base.tiles], edge: new Map(base.edge), outs: [...base.outs] };
+  const { tiles, edge, outs } = layout;
+  const ids = tiles.flatMap((t, i) => (t ? [i] : []));
+  const luck = rand();
+  const lift = (i, d) => { tiles[i] = { ...tiles[i], level: tiles[i].level + d }; };
+  if (luck < 0.1) { lift(pick(ids, rand), rand() < 0.3 ? 1 : -1); return layout; }
+  if (luck < 0.2) {
+    // Alles vor einem Stein höher setzen, das gibt Schwung.
+    const up = new Set([pick(ids, rand)]), d = 1 + Math.floor(rand() * 2);
+    for (let more = true; more;) {
+      more = false;
+      for (const [k, e] of edge) { const ti = split(k)[0]; if (up.has(e.to) && !up.has(ti)) { up.add(ti); more = true; } }
+    }
+    for (const i of up) lift(i, d);
+    return layout;
+  }
+  if (luck < 0.32 && outs.length < env.balls) {
+    // Eine Kugel mehr: freies Tor am Startstein oder ein weiterer Startstein.
+    const free = ids.filter((i) => STARTS[tiles[i].kind]).flatMap((i) => STARTS[tiles[i].kind].out.map((o) => [i, mod(o - tiles[i].rot)])).filter(([i, s]) => !edge.has(i + ':' + s));
+    if (!free.length || rand() < 0.3) {
+      const rest = left(layout, env.stock), kind = Object.keys(STARTS).find((s) => can(rest, STARTS[s].parts));
+      const cell = pick([...env.floor], rand).split(',').map(Number);
+      if (!kind || ids.some((i) => key(tiles[i].cell) === key(cell))) return null;
+      const rot = Math.floor(rand() * 6);
+      free.length = 0;
+      free.push([tiles.push({ kind, cell, level: 2 + Math.floor(rand() * 8), rot }) - 1, mod(pick(STARTS[kind].out, rand) - rot)]);
+    }
+    const [ti, side] = pick(free, rand);
+    outs.push([ti, side]);
+    return route(layout, ti, side, 1 + Math.floor(rand() * 5), null, env, rand) ? layout : null;
+  }
+  // Ein Stück Weg herausnehmen und durch ein längeres ersetzen.
+  const start = pick([...edge.keys()], rand), [ti, side] = split(start);
+  const into = new Map();
+  for (const e of edge.values()) into.set(e.to, (into.get(e.to) ?? 0) + 1);
+  let goal = edge.get(start), gone = 0;
+  edge.delete(start);
+  for (let n = Math.floor(rand() * 5); n > 0; n--) {
+    const t = tiles[goal.to];
+    if (into.get(goal.to) !== 1 || env.wishes.includes(t.kind)) break;
+    if (ENDS[t.kind]) { tiles[goal.to] = null; goal = null; break; }
+    const next = [...edge.keys()].filter((k) => split(k)[0] === goal.to);
+    if (next.length !== 1) break;
+    tiles[goal.to] = null;
+    goal = edge.get(next[0]);
+    edge.delete(next[0]);
+    gone++;
+  }
+  return route(layout, ti, side, gone + Math.floor(rand() * 4), goal, env, rand) ? layout : null;
+}
+const railsIn = (layout) => { let n = 0; for (const e of layout.edge.values()) if (e.rail) n++; return n; };
+const raised = (layout) => layout.tiles.reduce((n, t) => n + (t?.level ?? 0), 0);
+function grow(seed, env, rand, time, tell) {
+  let now = { ...seed, height: raised(seed.layout) }, best = now, n = 0, told = 0;
+  while (time()) {
+    n++;
+    const layout = change(now.layout, env, rand);
+    if (!layout) continue;
+    const count = layout.tiles.reduce((c, t) => c + (t ? 1 : 0), 0);
+    if (count > env.goal && count >= now.count) continue;
+    // Gleich groß ist auch gut, am liebsten mit weniger Höhensteinen. Selten einen Schritt zurück.
+    const height = raised(layout), gain = (count - now.count) * 4 + (railsIn(layout) - railsIn(now.layout)) * 2.5 - (height - now.height) * 0.35;
+    if (gain < 0 && rand() > Math.exp(gain / 0.9)) continue;
+    const ok = check(layout, env);
+    if (!ok) continue;
+    now = { layout, ...ok, height };
+    now.score = rate(layout, ok, env);
+    if (now.score > best.score) { best = now; if (best.count > told) tell((told = best.count)); }
+    if (best.count >= env.goal && n > 400) break;
+  }
+  return best;
+}
+/** Fertige Bahn mit durchgezählten Steinen. */
+function output(g, env) {
+  const layout = finish(g.layout, env), id = (i) => layout.ids.get(i);
+  return toCourse(layout, g.marbles.map((m) => ({ start: id(m.start), run: { ...m.run, steps: m.run.steps.map((s) => ({ ...s, tile: id(s.tile) })) } })));
+}
+/** Lücken schließen und alles für die Ausgabe zusammenstellen. */
+function finish(layout, env) {
+  const ids = new Map();
+  const tiles = layout.tiles.filter((t, i) => t && ids.set(i, ids.size));
+  const rails = [];
+  for (const [k, e] of layout.edge) {
+    if (!e.rail) continue;
+    const [ti, side] = split(k), a = layout.tiles[ti], b = layout.tiles[e.to];
+    rails.push({ length: e.rail.length, a: [a.cell, side, leaveAt(a, side)], b: [b.cell, e.side, enterAt(b, e.side)] });
+  }
+  return { tiles, rails, plates: Math.min(env.stock.BaseLayer, PLATES.length), stackers: heights(tiles, env.stock), ids };
+}
+
 /**
  * Sucht bis zu drei verschiedene Bahnen.
- * req: { stock, wishes: [kind], size: tiles, seed, ms }
+ * req: { stock, wishes: [kind], size: tiles (groß: so viele wie möglich), seed, ms }
+ * tell(n): meldet zwischendurch, wie viele Steine die Bahn schon hat.
  */
-export function generate(req, clock = () => performance.now()) {
+export function generate(req, clock = () => performance.now(), tell = null) {
   const stock = Object.fromEntries(Object.entries(req.stock).map(([k, n]) => [k, Math.max(0, n | 0)]));
   const problems = [];
   if (!(stock.BaseLayer > 0)) problems.push('BaseLayer');
@@ -438,34 +699,27 @@ export function generate(req, clock = () => performance.now()) {
     if (!SPEC[w] || !can(need, SPEC[w].parts)) return { error: 'wish', kind: w };
     take(need, SPEC[w].parts);
   }
-  const ways = Object.entries(SPEC).reduce((n, [, s]) => n + (can(stock, s.parts) ? Math.min(...s.parts.map((p) => stock[p])) : 0), 0);
-  const units = 2 * (stock.Stacker ?? 0) + (stock.StackerSmall ?? 0);
-  const target = Math.max(6, Math.min(req.size, Math.round(ways * 0.9) + 2, Math.round(5 * Math.sqrt(units)) + 4));
+  const ways = Object.values(SPEC).reduce((n, s) => n + (!s.star && !s.split && can(stock, s.parts) ? stock[s.parts[0]] : 0), 0);
   const rand = rng(req.seed);
-  const t0 = clock();
+  const t0 = clock(), ms = req.ms ?? 4000;
+  const loose = ['MarbleRed', 'MarbleGreen', 'MarbleBlue', 'MarbleSilver', 'MarbleGold'].reduce((n, p) => n + (stock[p] ?? 0), 0);
+  const env = { stock, wishes: req.wishes ?? [], balls: loose || 99, goal: Math.min(req.size, MOST), floor: floorOf(Math.min(stock.BaseLayer, PLATES.length)) };
+  const small = Math.max(6, Math.min(env.goal, 13, Math.round(ways * 0.9) + 2));
+
+  // Erst kleine Bahnen würfeln, die sicher laufen.
   const found = [];
   let tries = 0;
-  while (clock() - t0 < (req.ms ?? 4000) && tries < 60000) {
+  while (tries < 60000) {
+    const gone = (clock() - t0) / ms;
+    // Ohne Treffer lieber länger suchen, als gar nichts zu zeigen.
+    if (gone > 3 || (found.length && gone > 0.25) || found.length >= 40) break;
     tries++;
-    const starts = target < 10 ? 1 : target < 20 ? 1 + Math.floor(rand() * 2) : 1 + Math.floor(rand() * 3);
-    // Die Zielgröße schwankt, damit auch knappe Vorräte etwas ergeben.
-    // Findet sich lange nichts, geht es mit kleineren Bahnen weiter.
-    const late = !found.length && clock() - t0 > (req.ms ?? 4000) * 0.6;
-    const aim = Math.max(6, Math.round(target * (late ? 0.3 : 0.55) + target * 0.5 * rand() + (!found.length && tries > 3000 ? rand() * 8 : 0)));
-    const layout = attempt(stock, req.wishes ?? [], aim, rand, found.length || tries < 2000 ? starts : 1 + (tries % 3));
-    if (!layout) continue;
-    const marbles = roll(layout);
-    if (!marbles) continue;
-    const loose = ['MarbleRed', 'MarbleGreen', 'MarbleBlue', 'MarbleSilver', 'MarbleGold'].reduce((n, p) => n + (stock[p] ?? 0), 0);
-    if (loose && layout.outs.length > loose) continue;
-    const kinds = new Set(layout.tiles.map((t) => t.kind));
-    const visited = new Set(marbles.flatMap((m) => m.run.steps.map((s) => s.tile)));
-    if (visited.size < layout.tiles.length) continue;
-    const longest = Math.max(...marbles.map((m) => m.run.steps.length));
-    const score = Math.min(layout.tiles.length, req.size) + longest * 0.8 + kinds.size * 1.5 + layout.rails.length * 0.8 + layout.outs.length * 2
-      + [...kinds].reduce((n, k) => n + (SPEC[k]?.star ?? 0) * 2, 0) + layout.tiles[layout.start].level * 0.3;
-    found.push({ layout, marbles, score });
-    if (found.length >= 120) break;
+    const late = !found.length && gone > 0.4;
+    const aim = Math.max(5, Math.round(small * (late ? 0.3 : 0.55) + small * 0.5 * rand() + (!found.length && tries > 3000 ? rand() * 8 : 0)));
+    const layout = attempt(stock, env.wishes, aim, rand, 1 + Math.floor(rand() * (small < 10 && !late ? 1 : 3)));
+    if (!layout || layout.outs.length > env.balls) continue;
+    const ok = check(layout, env);
+    if (ok) found.push({ layout, ...ok, score: rate(layout, ok, env) });
   }
   if (!found.length) return { error: 'none', tries };
   found.sort((a, b) => b.score - a.score);
@@ -475,5 +729,9 @@ export function generate(req, clock = () => performance.now()) {
     if (chosen.every((c) => [...sig].filter((s) => c.sig.has(s)).length < sig.size * 0.5)) chosen.push({ ...f, sig });
     if (chosen.length === 3) break;
   }
-  return { courses: chosen.map((c) => toCourse(c.layout, c.marbles)), tries, found: found.length, target };
+  // Dann jede Bahn Stück für Stück erweitern, solange Teile und Zeit reichen.
+  const t1 = clock();
+  const grown = chosen.map((c, i) => grow(c, env, rand, () => clock() < t1 + ((t0 + ms - t1) * (i + 1)) / chosen.length, (n) => tell?.(n)));
+  grown.sort((a, b) => b.score - a.score);
+  return { courses: grown.map((g) => output(g, env)), tries, found: found.length };
 }

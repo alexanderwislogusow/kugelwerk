@@ -10,7 +10,7 @@ Privates Fan-Projekt, nicht von Ravensburger. GraviTrax ist eine Marke von Raven
 2. Android fragt, ob der Browser Apps installieren darf. Erlauben, dann installieren.
 3. App öffnen, „Meine Teile“ antippen und die vorhandenen Sets auswählen.
 
-Neue Versionen werden genauso darüber installiert. Teile und Bahnen bleiben dabei erhalten, solange beide Versionen mit demselben festen Schlüssel gebaut sind (siehe unten).
+Danach erneuert sich die App selbst. Beim ersten Mal muss man auf dem Tablet erlauben, dass sie Apps installieren darf. Von Hand geht es genauso: einfach darüber installieren. Teile und Bahnen bleiben dabei erhalten, solange beide Versionen mit demselben festen Schlüssel gebaut sind (siehe unten).
 
 ## Selbst bauen
 

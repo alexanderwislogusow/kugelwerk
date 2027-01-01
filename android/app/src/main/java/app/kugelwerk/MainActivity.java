@@ -15,26 +15,35 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.HashMap;
 import java.util.Map;
+import org.json.JSONObject;
 
 /** Zeigt die mitgelieferte Web-App. Alle Dateien kommen aus der APK. */
 public class MainActivity extends Activity {
     // Von Google für App-Dateien reserviert, zeigt auf keinen echten Server.
     private static final String HOST = "appassets.androidplatform.net";
     private static final int SAVE = 1;
+    private static final int OPEN = 2;
+    private static final int MAX_FILE = 20_000_000;
     private static final String CSP = "default-src 'self' data: blob: 'unsafe-inline'; "
         + "connect-src 'self' data: blob: https://api.github.com https://raw.githubusercontent.com; "
         + "object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'";
 
     private WebView web;
     private byte[] pending;
+    private Updater updater;
+    // Nur am Startbildschirm darf ein Update die App schließen.
+    private volatile boolean calm;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        updater = new Updater(this);
         web = new WebView(this);
         web.setBackgroundColor(0xFF8FC31F);
         WebSettings s = web.getSettings();
@@ -107,6 +116,72 @@ public class MainActivity extends Activity {
                 }
             });
         }
+
+        /** Lässt eine Datei auswählen und gibt ihren Text an die Web-App. */
+        @JavascriptInterface
+        public void open() {
+            runOnUiThread(() -> {
+                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+                try {
+                    startActivityForResult(i, OPEN);
+                } catch (ActivityNotFoundException e) {
+                    opened(null);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void calm(boolean on) {
+            calm = on;
+        }
+
+        @JavascriptInterface
+        public boolean canInstall() {
+            return updater.allowed();
+        }
+
+        @JavascriptInterface
+        public void askInstall() {
+            runOnUiThread(() -> updater.ask());
+        }
+
+        /** Lädt Version nr. Mit auto wird sie beim Verlassen der App eingebaut. */
+        @JavascriptInterface
+        public void getUpdate(int nr, boolean auto) {
+            runOnUiThread(() -> updater.get(nr, auto));
+        }
+
+        @JavascriptInterface
+        public void holdUpdate() {
+            runOnUiThread(() -> updater.hold());
+        }
+
+        @JavascriptInterface
+        public void installUpdate() {
+            runOnUiThread(() -> updater.install(false));
+        }
+    }
+
+    /** Meldet der Web-App, wie weit das Update ist. */
+    void tell(String state) {
+        if (!isDestroyed()) web.evaluateJavascript("window.kugelwerkUpdate && window.kugelwerkUpdate('" + state + "')", null);
+    }
+
+    private void opened(String text) {
+        web.evaluateJavascript("window.kugelwerkOpened(" + (text == null ? "null" : JSONObject.quote(text)) + ")", null);
+    }
+
+    private String readText(Uri uri) {
+        try (InputStream in = getContentResolver().openInputStream(uri); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            byte[] b = new byte[65536];
+            for (int n; (n = in.read(b)) > 0; ) {
+                out.write(b, 0, n);
+                if (out.size() > MAX_FILE) return null;
+            }
+            return out.toString("UTF-8");
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
     }
 
     private void saved(boolean ok) {
@@ -117,6 +192,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == OPEN) {
+            if (result == RESULT_OK && data != null && data.getData() != null) opened(readText(data.getData()));
+            return;
+        }
         if (request != SAVE) return;
         boolean ok = false;
         if (result == RESULT_OK && data != null && data.getData() != null && pending != null) {
@@ -155,10 +234,18 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         web.onResume();
+        web.evaluateJavascript("window.kugelwerkResumed && window.kugelwerkResumed()", null);
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        if (calm && pending == null && !isChangingConfigurations()) updater.left();
     }
 
     @Override
     protected void onDestroy() {
+        updater.close();
         web.destroy();
         super.onDestroy();
     }

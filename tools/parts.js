@@ -202,18 +202,18 @@ function tower(open) {
 const skyRing = (h) => { const s = hexPath(2.4); const p = new THREE.Path(); for (let i = 0; i <= 72; i++) { const a = (i / 72) * 2 * PI, r = 0.95 + 0.55 * max(0, cos(3 * (a - 30 * RAD))) ** 2; i ? p.lineTo(cos(a) * r, sin(a) * r) : p.moveTo(cos(a) * r, sin(a) * r); } s.holes.push(p); return extrude(s, h, 0, 0.06); };
 const knobs = (r, h) => Array.from({ length: 6 }, (_, i) => cyl(r, h, 2.0 * cos(i * 60 * RAD), 0, 2.0 * sin(i * 60 * RAD), r * 0.75));
 const skyTile = () => relief((x, z) => groove(x, z, [0, 1, 2, 3, 4, 5], { from: 1.2 }));
-/** Grüne Halbschale aus einzelnen Gliedern. */
-function ribs(path) {
-  const out = [], n = 9;
-  for (let k = 0; k < n; k++) for (const r of [0.72, 0.62]) {
-    const rows = Array.from({ length: 9 }, (_, i) => {
-      const t = (k + 0.04 + (i / 8) * 0.92) / n, [x, z] = path(t), [x2, z2] = path(min(1, t + 0.004)), [x1, z1] = path(max(0, t - 0.004)), l = hypot(x2 - x1, z2 - z1) || 1;
-      const nx = -(z2 - z1) / l, nz = (x2 - x1) / l;
-      return Array.from({ length: 25 }, (_, j) => { const a = (j / 24) * PI, q = r + 0.05 * (k % 2); return [x + nx * cos(a) * q, 0.2 + sin(a) * q, z + nz * cos(a) * q]; });
+/** Grüne Halbschale, außen mit Kerben, an den Enden kleine Haken. */
+function notched(path, { at, outer, n = 220, m = 64 }) {
+  const shell = (r) => {
+    const rows = Array.from({ length: n + 1 }, (_, i) => {
+      const t = i / n, [x, z] = path(t), [x2, z2] = path(min(1, t + 0.004)), [x1, z1] = path(max(0, t - 0.004)), l = hypot(x2 - x1, z2 - z1), nx = -(z2 - z1) / l, nz = (x2 - x1) / l;
+      return Array.from({ length: m + 1 }, (_, j) => { const a = (j / m) * PI; return [x + nx * cos(a) * r, 0.2 + sin(a) * r, z + nz * cos(a) * r]; });
     });
-    out.push(sheet(rows, { both: true }));
-  }
-  return out;
+    const open = (i, j) => { const t = (i + 0.5) / n, v = (j + 0.5) / m, side = outer(t) ? v : 1 - v; return at.some((c) => abs(t - c) < 0.028 * clamp((0.36 - side) / 0.3)); };
+    return sheet(rows, { both: true, mask: (i, j) => !open(i, j) });
+  };
+  const hook = (t, d) => { const [x, z] = path(t), [u, v] = path(t + d), l = hypot(x - u, z - v), ex = (x - u) / l, ez = (z - v) / l, k = outer(t) ? 1 : -1, sx = -ez * k * (d > 0 ? 1 : -1), sz = ex * k * (d > 0 ? 1 : -1); return [new THREE.BoxGeometry(0.7, 0.16, 0.2).rotateY(atan2(-ez, ex)).translate(x + ex * 0.25 + sx * 0.6, 0.24, z + ez * 0.25 + sz * 0.6), new THREE.BoxGeometry(0.16, 0.2, 0.34).rotateY(atan2(-ez, ex)).translate(x + ex * 0.55 + sx * 0.6, 0.24, z + ez * 0.55 + sz * 0.6)]; };
+  return [shell(0.74), shell(0.66), ...hook(0, 0.01), ...hook(1, -0.01)];
 }
 
 /** Teile, die es so als 3D-Modell in der App gibt (Name = Modelldatei). */
@@ -249,11 +249,17 @@ export const PICTURES = {
     const e = hexDist(x, z) / 2.3, tilt = (x * 0.8 + z * 0.6) / 2.3;
     return 0.62 + 0.28 * smooth(0.74, 0.95, e) * smooth(0.55, -0.1, tilt) - 0.2 * (1 - smooth(0.3, 0.9, e)) - 0.14 * smooth(0, 1, tilt) + 0.1 * sin((x - z) * 1.3);
   }, { outer: (t) => hexAt(2.3, t), edge: 0.1 })]),
-  Drop: () => whole(['accent', relief((x, z) => {
-    const d = hypot(x - 0.3, z - 0.15), [dx, dz] = dirOf(5), al = x * dx + z * dz, off = abs(x * dz - z * dx);
-    if (al > 0.05 && off < 0.62) return al < 0.95 ? 0.03 : 0.12 + 0.1 * (off / 0.62) ** 2;
-    return 0.5 + (d < 1.1 ? 1.0 * sqrt(1 - (d / 1.1) ** 2) : 0);
-  }, { outer: (t) => hexAt(2.3, t), rings: 64, seg: 216 })], ['post', new THREE.CylinderGeometry(0.5, 0.5, 0.05, 40).translate(dirOf(5)[0] * 0.5, 0.06, dirOf(5)[1] * 0.5)]),
+  Drop: () => {
+    const [dx, dz] = dirOf(0), tilt = new THREE.Vector3(dx, 0.75, dz).normalize();
+    const hole = new THREE.CircleGeometry(0.56, 48).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), tilt)).translate(dx * 0.36, 0.62, dz * 0.36);
+    return whole(['accent', relief((x, z) => {
+      // Breite Rinne vom Rand bis unter die halbe Kuppel.
+      const al = x * dx + z * dz, off = abs(x * dz - z * dx), d = hypot(x + dx * 0.05, z + dz * 0.05);
+      const top = 0.5 + (d < 1.15 ? 0.95 * sqrt(1 - (d / 1.15) ** 2) : 0);
+      const low = 0.12 + 0.3 * smooth(0.5, 1.9, al);
+      return top + (low - top) * smooth(0.86, 0.5, off) * smooth(-0.1, 0.62, al);
+    }, { outer: (t) => hexAt(2.3, t), rings: 90, seg: 288 })], ['post', hole]);
+  },
   Splash: () => whole(['accent', relief((x, z) => {
     let d = 9; for (const s of [0, 2, 4]) { const [dx, dz] = dirOf(s), al = x * dx + z * dz; d = min(d, al > 0 ? abs(x * dz - z * dx) : hypot(x, z)); }
     return 0.25 + 1.35 * smooth(0.25, 1.5, d);
@@ -281,13 +287,16 @@ export const PICTURES = {
   LightStackerSmall: () => whole(['body', stone(0.42)]),
   StackerAngled: () => whole(['body', relief((x, z) => 0.62 + x * 0.14 - (hexDist(x, z) < 1.5 ? 0.24 : 0), { outer: (t) => hexAt(2.4, t), edge: 0.08 })]),
   Catcher: () => {
-    // Graue Röhre, vorn rund und oben U-förmig offen.
-    const tube = (r, d) => {
-      const rows = Array.from({ length: 73 }, (_, i) => Array.from({ length: 73 }, (_, j) => { const a = (j / 72) * 2 * PI, z = -2 + (i / 72) * 4; return [cos(a) * r, 1.2 + sin(a) * r, z]; }));
-      const open = (i, j) => { const a = ((j + 0.5) / 72) * 2 * PI, z = -2 + ((i + 0.5) / 72) * 4, x = cos(a) * r; return sin(a) > -0.15 && (z < 0.3 ? abs(x) < 0.8 : hypot(x, z - 0.3) < 0.8); };
-      return sheet(rows, { both: true, mask: (i, j) => !open(i, j) });
+    // Graue Röhre, vorn bis zur Mitte U-förmig geschlitzt: zwei runde Zinken.
+    const tube = (r) => {
+      const rows = Array.from({ length: 161 }, (_, i) => Array.from({ length: 145 }, (_, j) => { const a = (j / 144) * 2 * PI; return [cos(a) * r, 1.2 + sin(a) * r, -2 + (i / 160) * 4]; }));
+      const gone = (i, j) => {
+        const a = ((j + 0.5) / 144) * 2 * PI, z = -2 + ((i + 0.5) / 160) * 4, x = cos(a) * r, y = sin(a) * r;
+        return (z > -0.2 ? abs(x) < 0.72 : hypot(x, z + 0.2) < 0.72) || z > 2 - 0.9 * (1 - sqrt(max(0, 1 - (y / 0.92) ** 2)));
+      };
+      return sheet(rows, { both: true, mask: (i, j) => !gone(i, j) });
     };
-    return whole(['body', tube(1.15)], ['post', tube(1.03)]);
+    return whole(['body', tube(1.15)], ['post', tube(1.03)]).map((p) => ({ ...p, geometry: p.geometry.rotateY(150 * RAD) }));
   },
   Balcony: () => whole(['clear', hexRing(1.9, 1.45, 0.36)], ['clear', hexRing(1.55, 1.2, 0.14)], ['clear', box(-2.35, 0.18, 0, 1.3, 0.36, 0.75)], ['accent', box(-2.4, 0.22, 0, 0.95, 0.38, 0.45)]),
   DoubleBalcony: () => whole(...[-1.75, 1.75].flatMap((x) => [['clear', hexRing(1.5, 1.1, 0.36).translate(x, 0, 0)], ['clear', hexRing(1.2, 0.95, 0.14).translate(x, 0, 0)]]), ['clear', box(0, 0.18, 0, 0.8, 0.36, 0.5)]),
@@ -297,6 +306,8 @@ export const PICTURES = {
   StackerTowerClosed: () => tower(false),
   StackerTowerOpened: () => tower(true),
   LightBase: () => whole(['body', relief((x, z) => { const d = hexDist(x, z); return 1.1 - (d < 1.15 ? 0.1 : 0) - (d < 0.45 ? 0.15 : 0); }, { outer: (t) => hexAt(2.4, t), edge: 0.1 })], ['accent', hexRing(0.3, 0.12, 0.1, 0.88)]),
+  /** Die sechs Noppen an den Ecken der SkyTrax-Steine. */
+  KstNoppen: () => whole(...knobs(0.42, 1.05).map((g) => ['body', g])),
   KstHs5: () => whole(['body', skyRing(0.4)]),
   KstHs20: () => whole(['body', skyRing(0.8)], ...knobs(0.5, 1.5).map((g) => ['body', g])),
   KstStarter: () => whole(['body', skyTile()], ...knobs(0.3, 1.05).map((g) => ['body', g]), ['accent', relief((x, z) => {
@@ -304,8 +315,12 @@ export const PICTURES = {
     if (d > 0.55 && d < 1.5 && abs(a - 36) < 20) y -= 0.3 * smooth(0.55, 0.8, d) * smooth(20, 12, abs(a - 36)); return y;
   }, { outer: () => 1.55, y0: 0.6, rings: 40 })]),
   KstFinish: () => whole(['body', skyTile()], ...knobs(0.3, 1.05).map((g) => ['body', g]), ['accent', relief((x, z) => { const d = hypot(x, z); return 0.95 - 0.12 * smooth(1.48, 1.38, d) + 0.12 * smooth(0.22, 0.12, d); }, { outer: () => 1.6, y0: 0.6 })]),
-  FlexTube: () => whole(...all('accent', ribs((t) => t < 0.5 ? [-1.5 + 1.5 * sin(t * PI), -0.0 - 1.5 * cos(t * PI) + 0.0, 0] : [1.5 - 1.5 * sin((1 - t) * PI), 1.5 * cos((1 - t) * PI) - 0.0, 0]))),
-  UTurn: () => whole(...all('accent', ribs((t) => { const a = (20 + 220 * t) * RAD; return [cos(a) * 1.5, sin(a) * 1.5]; }))),
+  FlexTube: () => {
+    const way = (t) => t < 0.5 ? [-1.5 + 1.5 * sin(t * PI), -1.5 * cos(t * PI)] : [1.5 - 1.5 * sin((1 - t) * PI), 1.5 * cos((1 - t) * PI)];
+    const turned = (t) => way(t).reverse();
+    return whole(...all('accent', notched(turned, { at: [0.08, 0.2, 0.32, 0.68, 0.8, 0.92], outer: (t) => (t < 0.5 ? 1 : 0) })), ...all('accent', halfPipe((t) => turned(0.44 + 0.12 * t), { r: 0.82, base: 0.2, n: 12 })));
+  },
+  UTurn: () => whole(...all('accent', notched((t) => { const a = (-30 + 240 * t) * RAD; return [cos(a) * 1.6, -sin(a) * 1.6]; }, { at: [0.1, 0.26, 0.42, 0.58, 0.74, 0.9], outer: () => 1 }))),
   StraightSmall: () => rail(4.4, { bars: [] }),
   StraightMedium: () => rail(8.7, { bars: [0.5] }),
   StraightLarge: () => rail(13, { bars: [0.25, 0.5, 0.75] }),

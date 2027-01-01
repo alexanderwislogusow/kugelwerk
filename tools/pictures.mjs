@@ -134,7 +134,7 @@ const info = await server.ssrLoadModule('/src/lib/piece-info.ts');
 const kinds = info.PIECES.flatMap((p) => p.variants.map((v) => v.kind));
 // STEINE=1 zeichnet Einsätze so, wie sie in ihrem Stein sitzen.
 const own = process.env.STEINE ? [] : Object.keys((await import('./parts.js')).PICTURES);
-const names = [...new Set([...own, ...kinds])].filter((k) => !only.length || only.includes(k));
+const names = [...new Set([...own, ...kinds])].filter((k) => k !== 'KstNoppen').filter((k) => !only.length || only.includes(k));
 // Mehrere Läufe teilen sich die Arbeit: TEIL=0/4 bis TEIL=3/4.
 const [part, of] = (process.env.TEIL ?? '0/1').split('/').map(Number);
 const jobs = names.filter((_, i) => i % of === part);
@@ -155,6 +155,8 @@ const worker = async () => {
       console.error(k + ': nichts zu zeichnen');
       continue;
     }
+    // SkyTrax-Steine haben an den Ecken Noppen, die im 3D-Modell fehlen.
+    if (/^Kst(?!Slide|Bernoulli)/.test(k) && !own.includes(k)) scene.tiles = [...scene.tiles, tile('Part:KstNoppen')];
     await page.evaluate((s) => window.draw(s), scene);
     await page.screenshot({ path: join(OUT, k + '.png'), omitBackground: true });
   }

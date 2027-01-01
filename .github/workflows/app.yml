@@ -11,6 +11,8 @@ jobs:
   apk:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      stable: ${{ steps.key.outputs.stable }}
     env:
       BUILD_NUMBER: ${{ github.run_number }}
     steps:
@@ -31,6 +33,7 @@ jobs:
           cp -r dist android/app/src/main/assets/www
           cp NOTICE LICENSE android/app/src/main/assets/www/
       - name: Schlüssel bereitlegen
+        id: key
         env:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
         run: |
@@ -38,7 +41,7 @@ jobs:
           KEYSTORE_PASSWORD=kugelwerk
           if [ -n "$KEYSTORE_B64" ]; then
             echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/key.jks"
-            echo "STABLE=1" >> "$GITHUB_ENV"
+            echo "stable=1" >> "$GITHUB_OUTPUT"
           else
             keytool -genkeypair -keystore "$RUNNER_TEMP/key.jks" -storepass "$KEYSTORE_PASSWORD" -alias kugelwerk -keyalg RSA -keysize 3072 -validity 10000 -dname "CN=Kugelwerk"
           fi
@@ -46,12 +49,52 @@ jobs:
           echo "KEYSTORE_FILE=$RUNNER_TEMP/key.jks" >> "$GITHUB_ENV"
       - run: gradle -p android assembleRelease --no-daemon
       - run: mv android/app/build/outputs/apk/release/app-release.apk kugelwerk.apk
+      - name: Alte Version zum Testen bauen
+        env:
+          BUILD_NUMBER: 1
+        run: |
+          npm run build
+          rm -r android/app/src/main/assets/www
+          cp -r dist android/app/src/main/assets/www
+          gradle -p android assembleRelease --no-daemon
+          mv android/app/build/outputs/apk/release/app-release.apk alt.apk
       - uses: actions/upload-artifact@v4
-        with: { name: kugelwerk, path: kugelwerk.apk }
+        with: { name: kugelwerk, path: '*.apk' }
+  tablet:
+    needs: apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: kugelwerk }
+      - name: Emulator beschleunigen
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_tablet
+          disable-animations: true
+          script: bash android/test.sh kugelwerk.apk alt.apk "${{ needs.apk.outputs.stable }}"
+  release:
+    if: github.ref == 'refs/heads/main'
+    needs: [apk, tablet]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: kugelwerk }
       - name: Veröffentlichen
-        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BUILD_NUMBER: ${{ github.run_number }}
+          STABLE: ${{ needs.apk.outputs.stable }}
         run: |
           NOTE="Auf dem Tablet **kugelwerk.apk** antippen und installieren."
           [ -n "$STABLE" ] || NOTE="$NOTE Achtung: ohne festen Schlüssel gebaut. Ein Update geht dann nur nach Deinstallieren, dabei gehen gespeicherte Teile und Bahnen verloren."

@@ -5,7 +5,7 @@ import './style.css';
 import Worker from './worker.js?worker&inline';
 import { createCourseView, webglAvailable } from '$lib/scene/render';
 import { buildSteps, stepItems, SMALL_STEPS } from '$lib/scene/steps';
-import { store, save, wipe } from './store.js';
+import { store, save, wipe, backup, readBackup, restore } from './store.js';
 import * as cat from './catalog.js';
 import * as sound from './sound.js';
 import { generate, USABLE, WISHES } from './generator.js';
@@ -25,6 +25,8 @@ let here = () => home();
 function show(html, view) {
   leave(); leave = () => {};
   app.innerHTML = `<div class="view">${html}</div>`;
+  // Nur am Startbildschirm darf ein Update die App schließen.
+  android?.calm?.(view === home);
   here = view;
   const b = $('.back');
   if (b) b.onclick = () => { sound.click(); goBack(); };
@@ -138,7 +140,7 @@ function list() {
       : `<div class="empty"><h3>Dieses Set kenne ich noch nicht</h3><p>Ganz neue Sets kann ich nachladen. Dafür brauchst du Internet. Wenn es dann immer noch fehlt, trag die Teile bei den Einzelteilen ein.</p><button class="go" id="reload">Neue Sets suchen</button></div>`;
   } else {
     const q = query.trim().toLowerCase(), have = cat.stock();
-    const ps = cat.allParts().filter((p) => !q || cat.partName(p).toLowerCase().includes(q));
+    const ps = cat.allParts().filter((p) => !q || cat.partMatches(p, q));
     el.innerHTML = cat.GROUPS.map(([g, title]) => {
       const inG = ps.filter((p) => cat.groupOf(p) === g).sort((a, b) => !!have[b] - !!have[a] || cat.partName(a).localeCompare(cat.partName(b), 'de'));
       return inG.length ? `<h3>${title}</h3><div class="grid">${inG.map((p) => partCard(p, have)).join('')}</div>` : '';
@@ -179,7 +181,7 @@ async function reloadSets(b) {
 const SIZES = [
   { n: 9, name: 'Klein', text: 'Schnell aufgebaut', d: 'M10 20 Q60 20 90 60' },
   { n: 18, name: 'Mittel', text: 'Mit mehr Kurven', d: 'M10 12 Q70 5 60 34 T110 40 Q140 40 150 62' },
-  { n: 34, name: 'Riesig', text: 'So viel deine Teile hergeben', d: 'M8 8 Q70 0 62 24 T20 40 Q20 62 80 54 T140 20 Q180 10 176 40 T190 64' }
+  { n: 999, name: 'Riesig', text: 'So viele Teile wie möglich', d: 'M8 8 Q70 0 62 24 T20 40 Q20 62 80 54 T140 20 Q180 10 176 40 T190 64' }
 ];
 let size = 1, wishes = [], current = null;
 function fresh() {
@@ -213,8 +215,9 @@ function invent() {
   $('.view').append(layer);
   const lines = ['Kugeln rollen zur Probe …', 'Diese Kurve war zu eng …', 'Schienen werden gelegt …', 'Noch ein Versuch …'];
   let i = 0;
-  const talk = setInterval(() => (layer.querySelector('h2').textContent = lines[i++ % lines.length]), 1300);
-  const req = { stock: cat.stock(), wishes: [...wishes], size: SIZES[size].n, seed: (Math.random() * 2 ** 31) | 0, ms: [2500, 4500, 7000][size] };
+  let stones = 0;
+  const talk = setInterval(() => (layer.querySelector('h2').textContent = stones && i % 2 ? `Schon ${stones} Steine …` : lines[(i >> 1) % lines.length], i++), 1100);
+  const req = { stock: cat.stock(), wishes: [...wishes], size: SIZES[size].n, seed: (Math.random() * 2 ** 31) | 0, ms: [3000, 7000, 15000][size] };
   let worker;
   const done = (r) => {
     clearInterval(talk); worker?.terminate();
@@ -229,7 +232,7 @@ function invent() {
   const plain = () => setTimeout(() => done(generate({ ...req, ms: 2500 })), 60);
   try {
     worker = new Worker();
-    worker.onmessage = (e) => done(e.data);
+    worker.onmessage = (e) => { if (e.data.stones) stones = e.data.stones; else done(e.data); };
     worker.onerror = (e) => { e.preventDefault(); worker.terminate(); worker = null; if (mine === job) plain(); };
     worker.postMessage(req);
   } catch { plain(); }
@@ -349,7 +352,7 @@ function savedList() {
 /* ---------- Werkstatt ---------- */
 let model = 0;
 const values = Object.fromEntries(MODELS.map((m) => [m.id, Object.fromEntries(m.fields.map((f) => [f[0], store.print?.[m.id]?.[f[0]] ?? f[2]]))]));
-async function giveFile(name, bytes) {
+async function giveFile(name, bytes, type = 'model/stl') {
   if (android) {
     let s = '';
     for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768));
@@ -357,9 +360,9 @@ async function giveFile(name, bytes) {
     return 'Such einen Ordner aus.';
   }
   const claude = window.claude?.use ? await window.claude.use('downloads') : null;
-  if (claude) { await claude.save({ filename: name, data: new Blob([bytes], { type: 'model/stl' }) }); return 'Datei gespeichert.'; }
+  if (claude) { await claude.save({ filename: name, data: new Blob([bytes], { type }) }); return 'Datei gespeichert.'; }
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([bytes], { type: 'model/stl' })); a.download = name; a.click();
+  a.href = URL.createObjectURL(new Blob([bytes], { type })); a.download = name; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   return 'Datei gespeichert.';
 }
@@ -405,6 +408,9 @@ function settings() {
   show(`<div class="page"><div class="bar"><button class="back" aria-label="Zurück">${BACK}</button><h2>Einstellungen</h2></div><div class="body"><div class="info">
     <label for="name"><h3>Wem gehört dieses Kugelwerk?</h3></label><input type="text" id="name" maxlength="18" value="${esc(store.name)}" placeholder="Dein Name" autocomplete="off">
     <div class="nav" style="flex-wrap:wrap"><button class="go alt small" id="snd"></button><button class="go alt small" id="upd">Neue Sets suchen</button><button class="go alt small" id="wipe">Alles löschen</button></div>
+    <h3>Sicherung</h3><p>Speichert Teile und Bahnen in eine Datei. Damit bekommst du alles zurück, auch auf einem anderen Gerät.</p>
+    <div class="nav" style="flex-wrap:wrap"><button class="go alt small" id="bak">Sicherung speichern</button><button class="go alt small" id="imp">Sicherung laden</button></div><div id="impask"></div>
+    ${android?.getUpdate ? '<h3>Updates</h3><p>Neue Versionen werden geladen und eingebaut, sobald du die App am Startbildschirm verlässt.</p><div class="nav" style="flex-wrap:wrap"><button class="go alt small" id="auto"></button></div>' : ''}
     <h3>Gut zu wissen</h3>
     <p>Die App rechnet vor, ob jede Kugel ankommt. Auf dem Tisch kann es trotzdem haken. Dann hilft meist ein Höhenstein mehr am Anfang.</p>
     <p>Namen, Teile und Bahnen bleiben auf diesem Gerät. Ins Internet geht die App nur, um neue Sets und App-Versionen zu suchen.</p>
@@ -415,14 +421,66 @@ function settings() {
   snd();
   $('#snd').onclick = () => { store.sound = !store.sound; save(); snd(); sound.wake(); sound.click(); };
   $('#upd').onclick = (e) => { const b = e.currentTarget; reloadSets(b).then(() => { b.disabled = false; b.textContent = 'Neue Sets suchen'; }); };
+  $('#bak').onclick = async () => { sound.click(); try { toast(await giveFile(`kugelwerk-sicherung-${new Date().toISOString().slice(0, 10)}.json`, new TextEncoder().encode(backup()), 'application/json')); } catch { toast('Nicht gespeichert.'); } };
+  $('#imp').onclick = () => { sound.click(); takeFile(); };
+  const auto = $('#auto');
+  if (auto) {
+    const label = () => (auto.textContent = store.auto ? 'Automatische Updates ausschalten' : 'Automatische Updates einschalten');
+    label();
+    auto.onclick = () => { store.auto = !store.auto; save(); label(); sound.click(); if (!store.auto) android.holdUpdate(); else if (update) startUpdate(); };
+  }
   let sure = false;
   $('#wipe').onclick = (e) => { if (!sure) { sure = true; e.currentTarget.textContent = 'Wirklich alle Teile und Bahnen löschen?'; return; } wipe(); toast('Alles gelöscht.'); home(); };
 }
+/** Lässt eine Sicherung auswählen. */
+function takeFile() {
+  if (android) return android.open ? android.open() : toast('Dafür brauchst du die neue App-Version.');
+  const f = document.createElement('input');
+  f.type = 'file'; f.accept = '.json,application/json';
+  f.onchange = async () => { if (f.files[0]) window.kugelwerkOpened(await f.files[0].text()); };
+  f.click();
+}
+window.kugelwerkOpened = (text) => {
+  const data = text === null ? null : readBackup(text), box = $('#impask');
+  if (!data) return toast('Das ist keine Kugelwerk-Sicherung.');
+  if (!box) return;
+  const sets = Object.values(data.sets).reduce((a, b) => a + b, 0);
+  box.innerHTML = `<p>Gefunden: ${many(sets, 'Set', 'Sets')} und ${many(data.saved.length, 'Bahn', 'Bahnen')}${data.name ? ` von ${esc(data.name)}` : ''}. Was jetzt in der App steht, wird ersetzt.</p><div class="nav"><button class="go small" id="impyes">Ja, ersetzen</button><button class="go alt small" id="impno">Abbrechen</button></div>`;
+  box.scrollIntoView({ block: 'center' });
+  $('#impno').onclick = () => { box.innerHTML = ''; };
+  $('#impyes').onclick = () => { if (restore(data)) { sound.hooray(); home(); toast('Sicherung geladen.'); } else toast('Dafür ist zu wenig Platz auf dem Gerät.'); };
+};
+
+/* Updates der Android-App. Laden und Installieren erledigt die Brücke. */
+let update = null; // { nr, state: 'new' | 'allow' | 'load' | 'ready' | 'failed' }
+function startUpdate() {
+  if (!android.canInstall()) update.state = 'allow';
+  else if (update.state !== 'ready') { update.state = 'load'; android.getUpdate(update.nr, store.auto); }
+  else if (store.auto) android.getUpdate(update.nr, true);
+  showNews();
+}
+window.kugelwerkUpdate = (state) => { if (update) { update.state = state; showNews(); } };
+window.kugelwerkResumed = () => { if (update?.state === 'allow' && android.canInstall()) startUpdate(); };
+const UPDATES = {
+  new: ['Es gibt eine neue Version vom Kugelwerk.', 'Laden'],
+  allow: ['Neue Version! Erlaube einmal, dass das Kugelwerk sich selbst erneuert.', 'Erlauben'],
+  load: ['Eine neue Version wird geladen …', ''],
+  ready: ['Die neue Version ist da. Danach das Kugelwerk einfach wieder öffnen.', 'Einbauen'],
+  failed: ['Die neue Version ließ sich nicht einbauen.', '']
+};
 let news = null;
 function showNews() {
   const el = $('#news');
+  if (el && update) {
+    const [text, button] = UPDATES[update.state];
+    el.innerHTML = `<div class="news"><span>${text}</span>${button ? `<button id="up">${button}</button>` : update.state === 'failed' ? `<a href="${apk()}" target="_blank" rel="noopener">Selbst herunterladen</a>` : ''}</div>`;
+    const b = $('#up');
+    if (b) b.onclick = () => { sound.click(); if (update.state === 'ready') android.installUpdate(); else if (update.state === 'allow') android.askInstall(); else startUpdate(); };
+    return;
+  }
   if (el && news) { el.innerHTML = `<div class="news"><span>${esc(news.text)}</span>${news.url ? `<a href="${esc(news.url)}" target="_blank" rel="noopener">Herunterladen</a>` : ''}</div>`; }
 }
+const apk = () => `https://github.com/${__REPO__}/releases/latest/download/kugelwerk.apk`;
 async function checkOnline() {
   if (!android && __BUILD__ === 0) return;
   try { const n = await cat.updateSets(); if (n) news = { text: `${many(n, 'neues Set ist', 'neue Sets sind')} dazugekommen.` }; } catch { /* offline */ }
@@ -430,7 +488,8 @@ async function checkOnline() {
     try {
       const r = await (await fetch(`https://api.github.com/repos/${__REPO__}/releases/latest`)).json();
       const nr = +(/^v(\d+)$/.exec(r.tag_name)?.[1] ?? 0);
-      if (nr > __BUILD__) news = { text: 'Es gibt eine neue Version vom Kugelwerk.', url: `https://github.com/${__REPO__}/releases/latest/download/kugelwerk.apk` };
+      if (nr > __BUILD__ && android.getUpdate) { update = { nr, state: 'new' }; if (store.auto) startUpdate(); }
+      else if (nr > __BUILD__) news = { text: 'Es gibt eine neue Version vom Kugelwerk.', url: apk() };
     } catch { /* offline oder privat */ }
   }
   showNews();
